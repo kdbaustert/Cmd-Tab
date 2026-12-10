@@ -178,6 +178,26 @@ final class SwitcherController {
 
     /// Set from Settings: whether a session stays up when the trigger is released.
     var stickyMode = false
+
+    // MARK: - Secure input (Carbon hot key) session
+
+    /// Whether the session on screen was opened by a Carbon hot key press while secure input had the
+    /// tap deaf. It changes the session's end-of-life rules: there is no modifier release to watch
+    /// for and no keyboard for the panel to own, so the watchdog and the sticky guards stand down and
+    /// `secureIdle` decides when the selection commits.
+    private var isSecureInputSession = false
+
+    /// The commit policy of a secure-input session: what is known about the trigger modifier, the
+    /// 0.6s countdown that only runs while nothing is known, and the 8s backstop. See
+    /// `SecureInputIdleCommit`.
+    private var secureIdle = SecureInputIdleCommit()
+
+    /// The one-shot work item enforcing the countdown. One at a time: a press replaces it.
+    private var secureIdleWork: DispatchWorkItem?
+
+    /// The one-shot work item enforcing the backstop. Re-armed by every press, since the backstop
+    /// measures silence rather than the age of the session.
+    private var secureBackstopWork: DispatchWorkItem?
     private var stickyOutsideMonitor: Any?
     private var stickyIdleTimer: Timer?
     private var stickyCeilingTimer: Timer?
@@ -571,7 +591,14 @@ final class SwitcherController {
             guard hotkey != oldValue else { return }
             warnAboutShadowedActions()
             guard isRunning else { return }
+            SystemSwitcher.setOwnsCommandTab(hotkey.isCommandTab)
             SystemSwitcher.setNativeEnabled(!hotkey.isCommandTab)
+            // A trigger that is no longer ⌘-Tab must not keep answering it: the symbolic hot key has
+            // just been re-enabled for the new trigger, so a Carbon registration left behind would
+            // swallow ⌘-Tab into this app's panel for up to one poll.
+            if !hotkey.isCommandTab {
+                KeyboardOwnershipMonitor.endSecureInputHotkey(reason: "the trigger is no longer ⌘-Tab")
+            }
         }
     }
 
@@ -768,8 +795,16 @@ final class SwitcherController {
                     id: thumb.windowID, pid: thumb.pid, title: thumb.title)
             }
         }
+        // The secure-input path's two hooks. Wired here rather than in `AppDelegate` because the
+        // controller is what a press has to reach — and cleared in `stop()` so a hot key that outlived
+        // it cannot call into a stopped switcher.
+        KeyboardOwnershipMonitor.onHotkeyPress = { [weak self] backwards in
+            self?.secureInputPress(backwards: backwards)
+        }
+        KeyboardOwnershipMonitor.onHotkeyExit = { [weak self] in self?.secureInputEnd() }
         // Only wrestle ⌘-Tab away from the system when that is actually our trigger; a custom
         // hotkey leaves the native switcher alone.
+        SystemSwitcher.setOwnsCommandTab(hotkey.isCommandTab)
         let disabled = hotkey.isCommandTab ? SystemSwitcher.setNativeEnabled(false) : false
         // Screen Recording is reported here because it is the one permission that can be revoked
         // without the user doing anything: it is pinned to the code signature, so a re-signed build
@@ -807,12 +842,21 @@ final class SwitcherController {
     }
 
     func stop() {
+        // Before anything else: a Carbon ⌘-Tab left registered by a stopping switcher would swallow
+        // the key from the native one for the rest of the process's life.
+        KeyboardOwnershipMonitor.onHotkeyPress = nil
+        KeyboardOwnershipMonitor.onHotkeyExit = nil
+        KeyboardOwnershipMonitor.endSecureInputHotkey(reason: "the switcher is stopping")
         cancel()
         tap?.stop()
         tap = nil
         // A key held across the restart would have its key-up withheld by the next tap otherwise.
         keyPairing = KeyPairing()
         stopActiveMirror()
+        // Before the restore: if the key is currently handed back to the window server, it is
+        // already enabled there and the restore has nothing left to do — but the hand-back state has
+        // to be dropped, because ownership is ending.
+        SystemSwitcher.setOwnsCommandTab(false)
         SystemSwitcher.restoreNativeIfNeeded()
     }
 
@@ -857,9 +901,54 @@ final class SwitcherController {
             // to `.default`, which is persisted, and these three record what was typed and which
             // chords were pressed. Visible in `log stream --level debug`, gone afterwards.
             Log.tap.log(level: .debug, "flagsChanged: flags=\(flags.rawValue, privacy: .public) held=\(self.activeHeld.rawValue, privacy: .public) stillHeld=\(self.stillHeld(flags, self.activeHeld), privacy: .public)")
+            // Recorded on **every** modifier change, session or not, and against the *trigger's* own
+            // modifiers rather than the session's: a Carbon hot key event carries no modifier flags at
+            // all (measured — `GetEventParameter(kEventParamKeyModifiers)` answers
+            // `eventParameterNotFoundErr`, -9870), so this is the only evidence of whether ⌘ is still
+            // down while secure input has the tap deaf. It also arrives before the press it belongs
+            // to, which is why the press can rely on it. See `secureInputPress`.
+            let triggerHeld = stillHeld(flags, hotkey.heldModifiers)
+            let now = ProcessInfo.processInfo.systemUptime
+            let sincePress = secureIdle.lastPress.map { now - $0 }
+            switch secureIdle.modifierObserved(held: triggerHeld, at: now) {
+            case .ignored:
+                break
+            case .countdownCancelled:
+                // The press landed before we had heard about ⌘ going down (or a modifier event was
+                // delivered late). A countdown must not survive knowing the trigger is held.
+                secureIdleWork?.cancel()
+                secureIdleWork = nil
+                let into = sincePress.map { String(format: "%.3f", $0) } ?? "?"
+                Log.tap.notice(
+                    """
+                    secure input: countdown cancelled — ⌘ is still held (\(into, privacy: .public)s into \
+                    the \(self.secureIdle.delay, privacy: .public)s countdown); the panel stays up and commits \
+                    when it is released
+                    """)
+            case .commitNow:
+                // The release is the end of the gesture; the ordinary path a few lines below does the
+                // committing, and this only takes the countdown out of the way first.
+                secureIdleWork?.cancel()
+                secureIdleWork = nil
+            }
             // A sticky session is defined by *not* ending here — releasing the modifier is how the
             // user gets their hands back, not how they commit.
             if !staysOpenOnRelease, (isVisible || armed || pendingSameApp), !stillHeld(flags, activeHeld) {
+                // Secure input does not starve the tap of *modifier* events, which is not what the
+                // probe that established the rest of this concluded (it measured `NSEvent` monitors,
+                // not the tap) and is worth a line: it means a ⌘-Tab gesture in a password field
+                // ends the ordinary way after all, with `secureIdle` only as the backstop. Logged
+                // per gesture. Deliberately not conditioned on `isVisible`: a release inside the
+                // show-delay quick-switches without ever drawing the panel, and that is the common
+                // case for a quick tap.
+                if isSecureInputSession {
+                    Log.tap.notice(
+                        """
+                        secure input: ⌘-Tab released — the tap receives no keys here but does receive \
+                        modifier changes, so the selection is committed by the release, exactly as it \
+                        is outside secure input
+                        """)
+                }
                 releaseTrigger()
             }
             return false
@@ -2081,7 +2170,15 @@ final class SwitcherController {
         // The two session shapes get different safety nets. A held-modifier session is watched by
         // polling the hardware for the release its `flagsChanged` may never deliver; a sticky one
         // does not end on release at all, so its net is the guards below — click-away, idle, ceiling.
-        if isSticky {
+        //
+        // A secure-input session gets neither. Its end is `SecureInputIdleCommit`, not a release, and
+        // the hardware poll is worse than useless there: a flags read that comes back stale would end
+        // the panel on the first tick, and it would report "trigger released with no flagsChanged"
+        // about a release this path was never waiting for.
+        if isSecureInputSession {
+            stopWatchdog()
+            stopStickyGuards()
+        } else if isSticky {
             // Nothing should have started the poll for a sticky session, but this is the one place
             // that knows the session shape for certain, and an orphaned watchdog is a timer no later
             // code owns.
@@ -2147,6 +2244,13 @@ final class SwitcherController {
         isSticky = false
         isScopedSession = false
         sessionDesktops = .off
+        // Every dismissal path funnels through here, including the one that commits on the countdown,
+        // so this is the single place a secure-input session can end: a countdown or backstop left
+        // pending would fire into the next session and commit a selection nobody made.
+        isSecureInputSession = false
+        cancelSecureIdleCommit()
+        cancelSecureBackstop()
+        secureIdle.reset()
         // So the next session announces its opening tile rather than treating it as unchanged. The
         // two sessions can genuinely start on the same app, which is exactly when that would be
         // wrong — a ⌘-Tab that says nothing reads as one the machine ignored.
@@ -2307,6 +2411,200 @@ final class SwitcherController {
         commit()
     }
 
+    // MARK: - Secure input (Carbon hot key) session
+
+    /// A press of ⌘-Tab that arrived as a Carbon hot key, because secure input has the tap deaf.
+    ///
+    /// One press, one step. Carbon delivers no auto-repeat for a registered hot key (measured: a 1.2s
+    /// hold with 23 synthetic repeats produced one press), so "hold Tab to cycle" does not exist on
+    /// this path — but tapping Tab repeatedly with ⌘ still held steps just as it does through the tap,
+    /// and the panel now *stays up* between taps. The first press opens the panel with exactly the
+    /// selection a normal ⌘-Tab gives, the previously used target; every press after it moves by one.
+    /// It ends the way the gesture always ends: the release of ⌘, which the tap receives as a
+    /// `flagsChanged`. `secureIdle` only stands in for that release when nothing is known about the
+    /// modifier, and its backstop catches a release that never arrives — see `SecureInputIdleCommit`.
+    ///
+    /// Everything else — the target ordering, the panel, the switch, the cross-Desktop travel — is
+    /// the tap path's own code, deliberately: this must not be a second switcher that can disagree
+    /// with the first.
+    func secureInputPress(backwards: Bool) {
+        guard SystemSwitcher.ownsCommandTab else {
+            // Ownership can end between the poll that registered the hot key and this press.
+            Log.tap.error("secure input: hot key press while ⌘-Tab is no longer ours; ignoring")
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let gap = secureIdle.lastPress.map { now - $0 }
+        let direction = backwards ? -1 : 1
+        if isVisible {
+            advance(direction)
+        } else if armed {
+            // A show-delay armed the panel; the second press is the one that draws it, exactly as in
+            // the tap path. Armed here can only come from this path — `open` also started the
+            // countdown, so this press just shortens the wait the first one began.
+            showFromArm()
+            advance(direction)
+        } else {
+            // Before `open`, so `showWith` knows not to start the modifier watchdog or the sticky
+            // guards for the session it is about to draw.
+            isSecureInputSession = true
+            guard open(backwards: backwards) else {
+                isSecureInputSession = false
+                return
+            }
+        }
+        let outcome = secureIdle.press(at: now)
+        armSecureBackstop()
+        let sinceLast =
+            gap.map { String(format: "%.3fs after the previous press", $0) } ?? "opening the panel"
+        let delay = secureIdle.delay
+        let backstop = secureIdle.backstop
+        switch outcome {
+        case .suppressedModifierHeld:
+            // The fix for the defect this became: pausing between taps must not commit. Nothing is
+            // armed, so no length of pause can end the gesture — only the release can, with the
+            // backstop as the one safety net.
+            cancelSecureIdleCommit()
+            Log.tap.notice(
+                """
+                secure input: ⌘-Tab press \(backwards ? "backwards" : "forward", privacy: .public) — \
+                \(sinceLast, privacy: .public); selection \(self.model.selected?.id ?? "nothing", privacy: .public), \
+                no countdown for a held ⌘ — the panel stays up and commits when it is released \
+                (backstop \(backstop, privacy: .public)s)
+                """)
+        case .countdownArmed:
+            armSecureIdleCommit()
+            Log.tap.notice(
+                """
+                secure input: ⌘-Tab press \(backwards ? "backwards" : "forward", privacy: .public) — \
+                \(sinceLast, privacy: .public); selection \(self.model.selected?.id ?? "nothing", privacy: .public), \
+                no modifier state seen so a \(delay, privacy: .public)s countdown is armed as the only \
+                way to end the gesture
+                """)
+        }
+    }
+
+    /// Secure input was released and the Carbon hot key is gone, so the tap owns ⌘-Tab again.
+    ///
+    /// A selection the countdown has not committed yet is **committed now**, not dropped. The press
+    /// has already been spent and the panel is on screen, so the alternatives are the switch the user
+    /// asked for or a press that evaporates under their fingers because the password field happened
+    /// to lose focus first. Committing is also what the ordinary path does the instant its gesture
+    /// ends; this is the same moment, arrived at by the only signal the system gives.
+    func secureInputEnd() {
+        guard isSecureInputSession else { return }
+        cancelSecureIdleCommit()
+        cancelSecureBackstop()
+        let now = ProcessInfo.processInfo.systemUptime
+        let waited = secureIdle.lastPress.map { now - $0 }
+        let held = secureIdle.modifier == .held
+        isSecureInputSession = false
+        // The policy lives in `settle()` — commit the selection rather than drop the press. With the
+        // countdown suppressed while ⌘ is held this is reachable for a press that is still in flight
+        // when secure input goes: leaving a mode needs 0.4s of "off" measured on a 0.75s poll, and a
+        // held ⌘ means no countdown is running to beat it.
+        guard secureIdle.settle() else { return }
+        let sinceLast = waited.map { String(format: "%.3fs", $0) } ?? "no press"
+        let delay = secureIdle.delay
+        let reason =
+            held
+            ? "⌘ was still held, so no countdown was running"
+            : "before the \(String(format: "%.1f", delay))s countdown ran out"
+        guard isVisible else {
+            // Nothing drawn yet — a show-delay had only armed the panel. Dropped rather than let it
+            // appear a moment later with no secure-input session behind it.
+            if armed {
+                armWorkItem?.cancel()
+                armWorkItem = nil
+                armed = false
+            }
+            return
+        }
+        Log.tap.notice(
+            """
+            secure input: released with a selection still pending (\(sinceLast, privacy: .public) after \
+            the last press, \(reason, privacy: .public)) — committing it rather than dropping the \
+            press; selection \(self.model.selected?.id ?? "nothing", privacy: .public)
+            """)
+        commit()
+    }
+
+    /// Restarts the fallback countdown. One shot, cancelled and replaced by each press rather than a
+    /// repeating timer: what is being measured is silence, not time. Only ever armed when the modifier
+    /// state is unknown — see `SecureInputIdleCommit.press(at:)`.
+    private func armSecureIdleCommit() {
+        cancelSecureIdleCommit()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.secureIdleFire() }
+        }
+        secureIdleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + secureIdle.delay, execute: work)
+    }
+
+    private func cancelSecureIdleCommit() {
+        secureIdleWork?.cancel()
+        secureIdleWork = nil
+    }
+
+    private func secureIdleFire() {
+        guard isSecureInputSession, isVisible else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let waited = secureIdle.lastPress.map { now - $0 } ?? 0
+        // `due` rather than a bare commit: it answers "has it really been quiet for the delay", and it
+        // clears itself, so a fire that lands a hair early — a press in the same run-loop turn — or
+        // one that arrives twice cannot commit a selection twice.
+        guard secureIdle.due(at: now) else {
+            armSecureIdleCommit()
+            return
+        }
+        secureIdleWork = nil
+        let delay = secureIdle.delay
+        Log.tap.notice(
+            """
+            secure input: idle commit after \(String(format: "%.3f", waited), privacy: .public)s with \
+            no press (countdown \(delay, privacy: .public)s) — committing \
+            \(self.model.selected?.id ?? "nothing", privacy: .public)
+            """)
+        commit()
+    }
+
+    /// Arms (or re-arms) the long backstop. Called on every press, because it measures silence since
+    /// the last one: a person cycling through apps for longer than the backstop never meets it.
+    private func armSecureBackstop() {
+        secureBackstopWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.secureBackstopFire() }
+        }
+        secureBackstopWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + secureIdle.backstop, execute: work)
+    }
+
+    private func cancelSecureBackstop() {
+        secureBackstopWork?.cancel()
+        secureBackstopWork = nil
+    }
+
+    /// The last resort, and deliberately not the normal path: a release of ⌘ that never arrived, and no
+    /// more presses either. Committing is the only safe answer — the alternative is a panel over a
+    /// password field that nothing on the keyboard can dismiss — so it commits and says loudly that
+    /// this is what happened.
+    private func secureBackstopFire() {
+        guard isSecureInputSession, isVisible else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let waited = secureIdle.lastPress.map { now - $0 } ?? 0
+        guard secureIdle.backstopDue(at: now) else { return }
+        secureBackstopWork = nil
+        Log.tap.error(
+            """
+            secure input: backstop — no press and no release of ⌘ for \
+            \(String(format: "%.1f", waited), privacy: .public)s (backstop \
+            \(self.secureIdle.backstop, privacy: .public)s), so the key-up was lost; committing \
+            \(self.model.selected?.id ?? "nothing", privacy: .public) rather than leaving the panel \
+            on screen
+            """)
+        commit()
+    }
+
     private func cancel() {
         armed = false
         armWorkItem?.cancel()
@@ -2332,6 +2630,9 @@ final class SwitcherController {
     /// delivered. Deliberately *not* a timeout: holding the trigger for a long time is legitimate,
     /// so the session ends when the modifier is actually up, never merely because time passed.
     private func startWatchdog() {
+        // A secure-input session has no release to watch for — the Carbon press is the whole gesture
+        // and `SecureInputIdleCommit` is its end. See `showWith`.
+        guard !isSecureInputSession else { return }
         guard watchdog == nil else { return }
         let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchdogTick() }

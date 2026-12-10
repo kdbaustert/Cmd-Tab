@@ -73,6 +73,46 @@ final class WindowReachabilityTests: XCTestCase {
         XCTAssertTrue(SwitchTarget.travelsOnActivation(bundleID: nil))
     }
 
+    // MARK: - What counts as "a window on screen"
+
+    /// The 1.1.4 fall-through. An app that draws a menu bar owns a full-width backing window per
+    /// display; once one of those sits on the Desktop in front, the app reads as permanently on
+    /// screen, the travel attempt is skipped for it, and every pick of it takes the private switch.
+    /// Only the ids Accessibility vouches for count — here the real window is on the other Desktop
+    /// and the helper surface is the one in front, which is a pin that never should have vetoed.
+    func testAMenuBarBackingWindowOnThisDesktopDoesNotCount() {
+        let placement = [
+            CGWindowID(901): state(window: 1, current: 1),  // the 2048x32 menu bar backing
+            CGWindowID(902): state(window: 4, current: 1),  // the real window, one Desktop away
+        ]
+        XCTAssertFalse(
+            SwitchTarget.hasWindowOnScreen(
+                owned: [901, 902], real: [902], placement: placement))
+    }
+
+    /// The veto still fires for a real window that is here, which is the behaviour every warning in
+    /// `SwitchTarget` about activation gathering is built on.
+    func testARealWindowOnThisDesktopStillCounts() {
+        let placement = [CGWindowID(902): state(window: 1, current: 1)]
+        XCTAssertTrue(
+            SwitchTarget.hasWindowOnScreen(owned: [902], real: [902], placement: placement))
+    }
+
+    /// An app that has published nothing over Accessibility yet has an empty `real` set, which is
+    /// "no opinion" rather than "no windows": the unfiltered answer is kept so a Chromium or
+    /// Electron host is not declared to have nothing on screen.
+    func testAnAppWithNoAccessibilityAnswerKeepsTheWholeWindowList() {
+        let placement = [CGWindowID(902): state(window: 1, current: 1)]
+        XCTAssertTrue(SwitchTarget.hasWindowOnScreen(owned: [902], real: [], placement: placement))
+    }
+
+    /// A window on another Desktop is off screen however real it is.
+    func testARealWindowOnAnotherDesktopDoesNotCount() {
+        let placement = [CGWindowID(902): state(window: 4, current: 1)]
+        XCTAssertFalse(
+            SwitchTarget.hasWindowOnScreen(owned: [902], real: [902], placement: placement))
+    }
+
     // MARK: - Finding the window in its app's Window menu
 
     /// The caller's title is tried first, and a match there never asks for the fresh reading —
