@@ -1219,42 +1219,147 @@ The state lives in the window server's memory and is never written to
 that: quit Cmd-Tab, or use **Restore System ⌘-Tab** in the menu bar. Quit, SIGTERM, SIGINT and
 SIGHUP all restore it on the way out. SIGKILL and hard crashes cannot — log out.
 
-### Secure input: ⌘-Tab is handed back for the duration
+### Secure input: our own panel, through a Carbon hot key
 
 Those two moves have a hole, and it is the one a password field falls into. While **any** process
 holds secure event input, the window server delivers no keyboard events to a session event tap at
-all — so move 2 sees nothing. With move 1 still in force, ⌘-Tab then does nothing whatsoever, which
+all — so move 2 sees nothing. With move 1 still in force, ⌘-Tab then did nothing whatsoever, which
 is the whole of the report "⌘-Tab does nothing in a password field". Quitting Cmd-Tab makes ⌘-Tab
 work again in that state, which is what proves the native switcher was alive the whole time.
 
-So the takeover is suspended for as long as secure input lasts, and only for that:
+**What the user sees now: our own panel.** A Carbon `RegisterEventHotKey` for ⌘-Tab does fire while
+secure input is on, so the app claims the trigger that way for the duration and keeps its own
+switcher in a password field. Measured on this Mac (macOS 27.3, 26C5056a) with a probe whose source
+and logs are in `.backup/hotkey-probe/`:
+
+- Two id-level facts decide the design. **A registered hot key fires during secure input** — it did,
+  three times, with the app's own log confirming its tap was blind to ordinary keys at that moment.
+  And it only does so while the symbolic hot key stays **disabled**: with
+  `CGSSetSymbolicHotKeyEnabled(1, true)` the native switcher answered and Carbon got nothing. The two
+  paths are **mutually exclusive**, which is why "keep our panel" and "hand ⌘-Tab back" cannot both
+  be true, and why the hand-back is now only a fallback.
+- **The panel is ours again:** same target order, same drawing, same switch, including the
+  cross-Desktop travel. One press = one step, and the selection is chosen and drawn by the same code
+  the tap path uses.
+- **The commitment:** the ordinary release of ⌘ when the tap receives that modifier change (it does,
+  measured — see limitation 2), and otherwise an idle countdown,
+  `SecureInputIdleCommit.defaultDelay` = **0.6s**, restarted by every press. Either way it commits
+  through the ordinary commit path, so a target on another Desktop travels exactly as it does from
+  the tap.
+
+#### The three limitations, and the measurement behind each
+
+1. **No auto-repeat, so no hold-to-cycle in the "lean on Tab" sense.** Carbon delivers no
+   auto-repeat for a registered hot key: a 1.2s hold of Tab with 23 synthetic
+   `kCGKeyboardEventAutorepeat` key-downs posted produced exactly **one** press and one release. Tap
+   Tab repeatedly with ⌘ held and every tap is one step — that half of the old gesture survives — but
+   leaning on Tab cycles nothing further.
+2. **The commit is not the release of ⌘ when the tap cannot see it — and it often can.** This is the
+   one place where the probe that established the rest was measuring the wrong thing, and the
+   correction matters:
+   - `NSEvent` *local* and *global* monitors never saw a `flagsChanged` for Command while secure input
+     was on (the global one saw `keyDown`/`keyUp`, so it was working). Carbon's
+     `kEventHotKeyReleased` fires on the **Tab** key-up — 1.222s into a 1.2s hold — so it cannot end
+     the panel.
+   - The app's **own event tap** is not blind to everything: with secure input on it still receives
+     `flagsChanged` (`flags=1048576` on the way down, `flags=0` on the way up), measured here. So the
+     ordinary gesture ends the ordinary way — ⌘ comes up, `releaseTrigger` commits — and a real
+     password field should feel exactly like any other app. Every session that ends that way says so
+     in the log.
+   - **`SecureInputIdleCommit` (0.6s) is the backstop, not a second mechanism.** It is what defines
+     the behaviour when that modifier event *is* lost — which the monitor measurements show is
+     possible on some paths — and it is why a session whose release never arrives still commits
+     instead of hanging. It is also what a scripted or accessibility-driven press relies on.
+3. **Escape cannot dismiss the panel.** Escape is a bare key, and no bare key reaches the tap during
+   secure input: Escape was posted with the panel up and nothing happened — no `visible: code=53` in
+   the debug log, and the session went on to commit on its countdown. Only `modifier + key`
+   combinations could be registered instead, and claiming bare Escape in a password field would be
+   worse than not having it. A secure-input session ends when ⌘ comes up, by its countdown, by
+   clicking a tile, or when secure input is released.
+
+#### The mode machine
+
+`SecureInputHandback` is one state machine with three modes, and only one can be in force:
+
+| Mode | Who answers ⌘-Tab | Window-server state | How it ends |
+| --- | --- | --- | --- |
+| `.normal` | the event tap | native **disabled** (ours) | secure input appears → `.hotkey` |
+| `.hotkey` | our Carbon hot key → our panel | native **disabled** (ours) | 0.4s of "off" → `.normal`, unregister |
+| `.handedBack` | the native switcher | native **enabled** | 0.4s of "off" → `.normal`, take the key back |
 
 - `IsSecureEventInputEnabled()` is polled every 0.75s. It is one syscall, and the IORegistry read
   that names the holder stays on transitions only. It has to be polled: focus can enter a password
   field *inside* the app the user is already in, which posts no activation notification, and a
   login form filled in one keystroke at a time is exactly that case. Activations and the two
-  post-launch checks still run as before.
-- **Rising edge:** `CGSSetSymbolicHotKeyEnabled(1, true)` and `(2, true)` — the key goes back to the
-  window server, which answers ⌘-Tab itself for the duration. The app logs the hand-back at
-  `.notice` with the holding pid and app name.
-- **Falling edge:** the key is taken back, but only after secure input has stayed off for **0.4s**.
-  Focus moving from one field to the next drops and re-raises it within a frame or two, and taking
-  the key back then would leave a dead ⌘-Tab inside the form the user is still filling in.
-- **The bookkeeping matters.** `SystemSwitcher.isHandedBack` is an explicit state, distinct from
-  `isNativeDisabled`: while handed back the key is *enabled* in the window server, which is also
-  what a stale restore from another process looks like, and `reassertIfNeeded` exists to fight that
-  case. It is a no-op while the hand-back is set, so the takeover is not fought back on the next
-  activation. A custom trigger has no hand-back at all (`SystemSwitcher.ownsCommandTab` is false),
-  and losing ownership while handed back drops the state without re-disabling the key.
+  post-launch checks still run as before. **The cost of polling is the latency:** a press made
+  inside the first 0.75s of a password field can still go nowhere. That window is bounded by the
+  poll, not eliminated, and it is the same window the hand-back always had.
+- **Rising edge, and the fallback.** The app registers ⌘-Tab *and* ⌘⇧-Tab (`RegisterEventHotKey`
+  ids 1 and 2 — the same two ids `CGSSetSymbolicHotKeyEnabled` moves) and leaves the symbolic hot
+  keys suppressed. If the forward registration is refused — `eventHotKeyExistsErr` is the realistic
+  one, another app holding the same combination — the app hands the symbolic hot key back instead
+  and says so at `.error`. A refused ⌘⇧-Tab is logged and leaves forward cycling working. There is
+  no state in which the key is ours and nothing is listening to it.
+- **Falling edge.** Both modes wait for **0.4s** of continuous "off": focus moving between fields
+  drops and re-raises secure input within a frame or two, and taking the keyboard back mid-form is
+  the dead-key failure this whole subsystem exists to avoid. On release `.hotkey` unregisters the
+  hot key and `.handedBack` re-disables the symbolic one; both edges are logged at `.notice`.
+- **A pending selection is committed, not dropped**, when secure input is released before the
+  countdown runs out. The press has already been spent and the panel is on screen, so the choice is
+  between the switch the user asked for and a press that evaporates because the password field lost
+  focus first. Committing is also what the ordinary path does the instant its gesture ends; only
+  the signal differs. In practice the countdown gets there first — leaving a mode needs 0.4s of
+  "off" measured on a 0.75s poll, which is longer than the 0.6s countdown — so this fires for a press
+  that lands in the gap while the hot key is still registered. The decision itself is
+  `SecureInputIdleCommit.settle()`, which is pure and tested; `SecureInputHandbackTests` and
+  `SecureInputIdleCommitTests` pin the edges, the debounce and the countdown.
+- **The bookkeeping matters.** `SystemSwitcher.isHandedBack` stays an explicit flag and is true in
+  `.handedBack` only, where the key really is enabled in the window server — `reassertIfNeeded` is a
+  no-op there, which is what stops it fighting the hand-back on the next activation. In `.hotkey`
+  it stays false on purpose: the key must remain disabled, so a native switcher re-enabled by another
+  process *should* be fought, and is. Ownership lost (`hotkey.didSet`, `stop()`) drops any mode
+  without touching the window server, and unregisters the Carbon hot key on the spot — a Carbon
+  registration belongs to this process and no decision can revoke it.
 
-Both edges are readable with plain `log show` — `secure input: on … ⌘-Tab is being handed back`,
-`secure input: released — ⌘-Tab stays with the window server until it has stayed off for 0.4s`, and
-`secure input: still released after 0.4s — took ⌘-Tab back from the window server`. The timing
-lives in `SecureInputHandback`, which is pure and covered by `SecureInputHandbackTests`.
+The behaviour is readable afterwards with plain `log show`. A real secure-input window with three
+⌘-Tab taps in it (Command held, so the panel stays up between them):
 
-The cost, stated plainly: in a password field the user gets macOS's own switcher rather than this
-app's panel. That is what macOS gives them with the app quit, and it is the only version of ⌘-Tab
-that can work while the tap is deaf.
+```
+17:13:30.579  secure input: on, attributed to pid 86526 (IntelliJ IDEA) — the event tap receives no
+              keys, so ⌘-Tab is being claimed as a Carbon hot key for the duration: our own panel
+              answers it, one press per step; if the registration is refused the symbolic hot key is
+              handed back to the window server instead
+17:13:30.579  secure input: RegisterEventHotKey ⌘-Tab  id=1 keyCode=48 mods=0x100 -> ok
+17:13:30.579  secure input: RegisterEventHotKey ⌘⇧-Tab id=2 keyCode=48 mods=0x300 -> ok
+17:13:30.579  secure input: ⌘-Tab is being answered by a Carbon hot key, with the symbolic hot key
+              left suppressed — our own panel stays up in a password field, one press per step, and
+              the selection commits after 0.600000s without a press
+17:13:32.725  secure input: ⌘-Tab press forward — opening the panel; selection app:86526, idle timer
+              reset, commits at +0.600000s without another press
+17:13:32.908  panel shown: {{185, 416}, {1678, 290}} onscreen=true … targets=14
+17:13:33.130  secure input: ⌘-Tab press forward — 0.405s after the previous press; selection
+              app:54430, idle timer reset, commits at +0.600000s without another press
+17:13:33.535  secure input: ⌘-Tab press forward — 0.405s after the previous press; selection
+              app:65191, idle timer reset, commits at +0.600000s without another press
+17:13:34.142  secure input: idle commit after 0.608s with no press (countdown 0.600000s) —
+              committing app:65191
+17:13:34.151  commit: app:65191 pid 65191
+17:13:34.190  app pick: pid 65191 has nothing on this Desktop, going to front=940 on space 1
+              (current 553)
+17:13:41.078  secure input: released; the tap receives keys again
+17:13:41.078  secure input: released — ⌘-Tab stays as it is until it has stayed off for 0.400000s …
+17:13:41.828  secure input: still released after 0.400000s — ⌘-Tab hot key unregistered; the tap
+              receives keys again
+```
+
+A gesture whose release arrives commits with the ordinary `commit:` line and one extra notice —
+`secure input: ⌘-Tab released — the tap receives no keys here but does receive modifier changes, so
+the selection is committed now rather than by the idle countdown`. A refused registration says
+`secure input: could not register ⌘-Tab as a Carbon hot key — falling back to handing ⌘-Tab back to
+the window server`, and then the hand-back's own lines follow.
+
+The timing lives in `SecureInputHandback` and `SecureInputIdleCommit`, both pure and tested; the
+Carbon registration is `SecureInputHotkey`.
 
 ## Private symbols and portability
 
@@ -1499,8 +1604,10 @@ after that. Remove the identity in Keychain Access to undo it.
 | `Permissions.swift` | The Accessibility and Screen Recording grants, and how each is asked for |
 | `LoginItemStore.swift` | Launch at login, backed by `SMAppService` so the system's list stays the truth |
 | `MainLoopMonitor.swift` | Measures how long the main run loop stays busy — the number the tap's survival turns on |
-| `KeyboardOwnershipMonitor.swift` | Says in the log when the tap has been deafened, and hands ⌘-Tab back to the window server while secure input holds it |
-| `SecureInputHandback.swift` | The debounce and state machine behind that hand-back — pure, and tested |
+| `KeyboardOwnershipMonitor.swift` | Says in the log when the tap has been deafened, and keeps ⌘-Tab answered while secure input holds it — by a Carbon hot key, or by the window server where the registration is refused |
+| `SecureInputHandback.swift` | The three-mode state machine behind that (normal / hot key / handed back) and its 0.4 s debounce — pure, and tested |
+| `SecureInputHotkey.swift` | `RegisterEventHotKey` for ⌘-Tab and ⌘⇧-Tab, the one public path that still delivers a keypress while secure input is on |
+| `SecureInputIdleCommit.swift` | The idle countdown that commits a secure-input selection, because the release of ⌘ cannot be seen — pure, and tested |
 | `Log.swift` | The loggers, and the verbose tap tracing that exists only in a live stream |
 | `AppDelegate.swift` | Wires every store to the controller at launch, and owns the menu bar item |
 | `main.swift` | Entry point, and the recovery path for a ⌘-Tab takeover that outlived its process |

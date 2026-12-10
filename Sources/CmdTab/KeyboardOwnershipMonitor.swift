@@ -2,8 +2,9 @@ import AppKit
 import Carbon
 import IOKit
 
-/// Says, in the log, when the keyboard has been taken away from the tap — and gives ⌘-Tab back to
-/// macOS for as long as that lasts.
+/// Says, in the log, when the keyboard has been taken away from the tap — and keeps ⌘-Tab working
+/// for as long as that lasts, with our own panel where that is possible and with the native switcher
+/// where it is not.
 ///
 /// Two things take the keyboard away, and both are invisible from inside the tap, because the tap is
 /// precisely what stops being called:
@@ -21,7 +22,7 @@ import IOKit
 /// for that minute was empty, and nothing in the app could say why, because the only thing that
 /// would have noticed — the tap — is exactly what had been switched off.
 ///
-/// ## Handing ⌘-Tab back
+/// ## Handing ⌘-Tab back — the fallback, no longer the rule
 ///
 /// Secure input alone would only make *this* app's trigger dead, which is bad but survivable. The
 /// two facts together are what the owner reported as "⌘-Tab does nothing at all in a password
@@ -30,10 +31,13 @@ import IOKit
 /// work again in exactly that situation, which is the proof that the native path is alive while a
 /// secure field has focus.
 ///
-/// So: on the rising edge, hand the symbolic hot key back (`SystemSwitcher.handBackToWindowServer`),
-/// and take it back when secure input has been off for long enough (`SecureInputHandback` does the
-/// timing). The user gets the system switcher in a password field instead of our panel, which is
-/// strictly better than nothing and is what macOS would have given them anyway.
+/// So: on the rising edge, register the trigger as a Carbon hot key (`SecureInputHotkey`) and keep
+/// the symbolic hot key suppressed — the panel then answers ⌘-Tab exactly as it does with the tap
+/// alive, one press per step, with the selection committing when the presses stop
+/// (`SecureInputIdleCommit`). If the window server refuses the registration, the symbolic hot key is
+/// handed back (`SystemSwitcher.handBackToWindowServer`) and the native switcher answers for the
+/// duration, exactly as this app did before the Carbon path existed — the user never ends up with a
+/// ⌘-Tab that does nothing. `SecureInputHandback` is the mode machine; this type is its hands.
 ///
 /// ## Why this is polled, when the rest of the type was not
 ///
@@ -59,6 +63,19 @@ enum KeyboardOwnershipMonitor {
     private static var timer: Timer?
     private static var secureInputWasOn = false
     private static var handback = SecureInputHandback()
+
+    /// The Carbon registration that stands in for the tap while secure input is on. One instance for
+    /// the life of the process; whether it is registered is `SecureInputHandback.mode`.
+    private static let hotkey = SecureInputHotkey()
+
+    /// What a hot key press should do. Set by `SwitcherController` when it starts and cleared when it
+    /// stops, because only the controller knows how a press becomes a step, a panel and a commit.
+    /// The `Bool` is the direction: true for ⌘⇧-Tab.
+    static var onHotkeyPress: (@MainActor (_ backwards: Bool) -> Void)?
+
+    /// Secure input was released with the Carbon hot key still registered. The controller uses this
+    /// to settle a selection the idle timer has not committed yet — see `SwitcherController`.
+    static var onHotkeyExit: (@MainActor () -> Void)?
 
     /// How often `IsSecureEventInputEnabled()` is asked. Cheap enough to ask often, slow enough to
     /// be a rounding error on any machine: 0.75s is under the time it takes to notice a dead key,
@@ -121,16 +138,30 @@ enum KeyboardOwnershipMonitor {
             secureInput: isOn,
             ownsCommandTab: SystemSwitcher.ownsCommandTab,
             at: ProcessInfo.processInfo.systemUptime)
+        // The registration is reconciled against the mode every sample, not only on the decision that
+        // asks for a change. Ownership can end underneath the machine (`hotkey.didSet`, `stop()`),
+        // and the state machine drops the mode silently in that case — leaving a Carbon ⌘-Tab behind
+        // that nothing would ever unregister, swallowing the native switcher's key for the rest of
+        // the process's life. After `act`, so the decision that does ask for an exit has already
+        // unregistered and said so once.
         act(on: decision)
+        if !handback.isHotkey, hotkey.isRegistered {
+            Log.general.notice(
+                "secure input: ⌘-Tab hot key unregistered — secure input no longer needs it")
+            hotkey.unregister()
+        }
     }
 
     private static func act(on decision: SecureInputHandback.Decision) {
         switch decision {
         case .nothing:
             break
+        case .enterHotkey:
+            enterHotkeyMode()
         case .handBack:
             // The log line is written by `logEdge`, which already ran for this transition and knows
-            // the holder; only the failure has anything left to say.
+            // the holder — unless the Carbon registration was the reason, and then `enterHotkeyMode`
+            // has already said so; only the failure has anything left to say.
             guard !SystemSwitcher.handBackToWindowServer() else { break }
             Log.general.error(
                 """
@@ -141,9 +172,9 @@ enum KeyboardOwnershipMonitor {
         case .deferTakeBack:
             Log.general.notice(
                 """
-                secure input: released — ⌘-Tab stays with the window server until it has stayed off \
-                for \(handback.releaseDelay, privacy: .public)s, so a field-to-field tab does not \
-                take it back mid-form
+                secure input: released — ⌘-Tab stays as it is until it has stayed off for \
+                \(handback.releaseDelay, privacy: .public)s, so a field-to-field tab does not take \
+                the keyboard back mid-form
                 """)
         case .takeBack:
             if SystemSwitcher.retakeFromWindowServer() {
@@ -160,12 +191,74 @@ enum KeyboardOwnershipMonitor {
                     open the switcher; the menu bar's Restore System ⌘-Tab, or a relaunch, is the way out
                     """)
             }
+        case .exitHotkey:
+            hotkey.unregister()
+            Log.general.notice(
+                """
+                secure input: still released after \(handback.releaseDelay, privacy: .public)s — ⌘-Tab \
+                hot key unregistered; the tap receives keys again
+                """)
+            // After the unregistration, so a selection settled here cannot be answered by a press
+            // that arrives while it is being committed. The controller logs what it did with it.
+            onHotkeyExit?()
         }
     }
 
+    /// Registers ⌘-Tab as a Carbon hot key, or falls back to handing the symbolic one back.
+    ///
+    /// The registration is what keeps *our* panel in a password field; the hand-back is only for a
+    /// window server that refuses it. Falling back here rather than leaving the key registered-and-
+    /// dead is the whole no-dead-key rule: from this instant a press does something either way.
+    private static func enterHotkeyMode() {
+        let registered = hotkey.register { backwards in
+            onHotkeyPress?(backwards)
+        }
+        guard registered else {
+            let decision = handback.hotkeyRegistrationFailed()
+            if decision == .handBack {
+                Log.general.error(
+                    """
+                    secure input: could not register ⌘-Tab as a Carbon hot key — falling back to handing \
+                    ⌘-Tab back to the window server, so the native switcher answers it for the duration \
+                    rather than the key doing nothing
+                    """)
+            } else {
+                // Defensive: the result is synchronous, so this is the release that beat the poll.
+                Log.general.notice(
+                    """
+                    secure input: ⌘-Tab could not be registered as a Carbon hot key, but secure input \
+                    is already released — the tap owns the key, so nothing is handed back
+                    """)
+            }
+            act(on: decision)
+            return
+        }
+        Log.general.notice(
+            """
+            secure input: ⌘-Tab is being answered by a Carbon hot key, with the symbolic hot key left \
+            suppressed — our own panel stays up in a password field, one press per step, and the \
+            selection commits after \(SecureInputIdleCommit.defaultDelay, privacy: .public)s without \
+            a press
+            """)
+    }
+
+    /// Drops the Carbon registration from outside the poll, for the paths where the key has to stop
+    /// being ours immediately: the trigger stopped being ⌘-Tab, or the controller is stopping. Leaves
+    /// the mode machine at `.normal` without any window-server call — the caller has already put the
+    /// key where the new state wants it.
+    static func endSecureInputHotkey(reason: String) {
+        // The mode machine is reset even when no hot key is registered: it is the caller's own exit,
+        // and a mode left over from a previous life would ask for a window-server call on the next
+        // session that nothing needs.
+        handback.reset()
+        guard hotkey.isRegistered else { return }
+        hotkey.unregister()
+        Log.general.notice("secure input: \(reason, privacy: .public) — ⌘-Tab hot key unregistered")
+    }
+
     /// The two transitions, which are also the two moments the IORegistry is read. Separate from
-    /// `act(on:)` because not every edge has an action: with a custom trigger nothing is handed back,
-    /// and then the line has to say so rather than promise a switcher that will not come.
+    /// `act(on:)` because not every edge has an action: with a custom trigger nothing is registered or
+    /// handed back, and then the line has to say so rather than promise a switcher that will not come.
     private static func logEdge(isOn: Bool) {
         guard isOn else {
             Log.general.notice("secure input: released; the tap receives keys again")
@@ -186,8 +279,9 @@ enum KeyboardOwnershipMonitor {
         Log.general.notice(
             """
             secure input: on, attributed to \(holder ?? "an unknown process", privacy: .public) — the \
-            event tap receives no keys, so ⌘-Tab is being handed back to the window server for the \
-            duration; the native switcher answers it until this is released
+            event tap receives no keys, so ⌘-Tab is being claimed as a Carbon hot key for the duration: \
+            our own panel answers it, one press per step; if the registration is refused the symbolic \
+            hot key is handed back to the window server instead
             """)
     }
 
