@@ -1219,6 +1219,43 @@ The state lives in the window server's memory and is never written to
 that: quit Cmd-Tab, or use **Restore System ⌘-Tab** in the menu bar. Quit, SIGTERM, SIGINT and
 SIGHUP all restore it on the way out. SIGKILL and hard crashes cannot — log out.
 
+### Secure input: ⌘-Tab is handed back for the duration
+
+Those two moves have a hole, and it is the one a password field falls into. While **any** process
+holds secure event input, the window server delivers no keyboard events to a session event tap at
+all — so move 2 sees nothing. With move 1 still in force, ⌘-Tab then does nothing whatsoever, which
+is the whole of the report "⌘-Tab does nothing in a password field". Quitting Cmd-Tab makes ⌘-Tab
+work again in that state, which is what proves the native switcher was alive the whole time.
+
+So the takeover is suspended for as long as secure input lasts, and only for that:
+
+- `IsSecureEventInputEnabled()` is polled every 0.75s. It is one syscall, and the IORegistry read
+  that names the holder stays on transitions only. It has to be polled: focus can enter a password
+  field *inside* the app the user is already in, which posts no activation notification, and a
+  login form filled in one keystroke at a time is exactly that case. Activations and the two
+  post-launch checks still run as before.
+- **Rising edge:** `CGSSetSymbolicHotKeyEnabled(1, true)` and `(2, true)` — the key goes back to the
+  window server, which answers ⌘-Tab itself for the duration. The app logs the hand-back at
+  `.notice` with the holding pid and app name.
+- **Falling edge:** the key is taken back, but only after secure input has stayed off for **0.4s**.
+  Focus moving from one field to the next drops and re-raises it within a frame or two, and taking
+  the key back then would leave a dead ⌘-Tab inside the form the user is still filling in.
+- **The bookkeeping matters.** `SystemSwitcher.isHandedBack` is an explicit state, distinct from
+  `isNativeDisabled`: while handed back the key is *enabled* in the window server, which is also
+  what a stale restore from another process looks like, and `reassertIfNeeded` exists to fight that
+  case. It is a no-op while the hand-back is set, so the takeover is not fought back on the next
+  activation. A custom trigger has no hand-back at all (`SystemSwitcher.ownsCommandTab` is false),
+  and losing ownership while handed back drops the state without re-disabling the key.
+
+Both edges are readable with plain `log show` — `secure input: on … ⌘-Tab is being handed back`,
+`secure input: released — ⌘-Tab stays with the window server until it has stayed off for 0.4s`, and
+`secure input: still released after 0.4s — took ⌘-Tab back from the window server`. The timing
+lives in `SecureInputHandback`, which is pure and covered by `SecureInputHandbackTests`.
+
+The cost, stated plainly: in a password field the user gets macOS's own switcher rather than this
+app's panel. That is what macOS gives them with the app quit, and it is the only version of ⌘-Tab
+that can work while the tap is deaf.
+
 ## Private symbols and portability
 
 Everything private this app calls is resolved with `dlsym` against SkyLight, so a symbol a future
@@ -1462,6 +1499,8 @@ after that. Remove the identity in Keychain Access to undo it.
 | `Permissions.swift` | The Accessibility and Screen Recording grants, and how each is asked for |
 | `LoginItemStore.swift` | Launch at login, backed by `SMAppService` so the system's list stays the truth |
 | `MainLoopMonitor.swift` | Measures how long the main run loop stays busy — the number the tap's survival turns on |
+| `KeyboardOwnershipMonitor.swift` | Says in the log when the tap has been deafened, and hands ⌘-Tab back to the window server while secure input holds it |
+| `SecureInputHandback.swift` | The debounce and state machine behind that hand-back — pure, and tested |
 | `Log.swift` | The loggers, and the verbose tap tracing that exists only in a live stream |
 | `AppDelegate.swift` | Wires every store to the controller at launch, and owns the menu bar item |
 | `main.swift` | Entry point, and the recovery path for a ⌘-Tab takeover that outlived its process |

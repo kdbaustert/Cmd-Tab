@@ -571,6 +571,7 @@ final class SwitcherController {
             guard hotkey != oldValue else { return }
             warnAboutShadowedActions()
             guard isRunning else { return }
+            SystemSwitcher.setOwnsCommandTab(hotkey.isCommandTab)
             SystemSwitcher.setNativeEnabled(!hotkey.isCommandTab)
         }
     }
@@ -770,6 +771,7 @@ final class SwitcherController {
         }
         // Only wrestle ⌘-Tab away from the system when that is actually our trigger; a custom
         // hotkey leaves the native switcher alone.
+        SystemSwitcher.setOwnsCommandTab(hotkey.isCommandTab)
         let disabled = hotkey.isCommandTab ? SystemSwitcher.setNativeEnabled(false) : false
         // Screen Recording is reported here because it is the one permission that can be revoked
         // without the user doing anything: it is pinned to the code signature, so a re-signed build
@@ -813,6 +815,10 @@ final class SwitcherController {
         // A key held across the restart would have its key-up withheld by the next tap otherwise.
         keyPairing = KeyPairing()
         stopActiveMirror()
+        // Before the restore: if the key is currently handed back to the window server, it is
+        // already enabled there and the restore has nothing left to do — but the hand-back state has
+        // to be dropped, because ownership is ending.
+        SystemSwitcher.setOwnsCommandTab(false)
         SystemSwitcher.restoreNativeIfNeeded()
     }
 

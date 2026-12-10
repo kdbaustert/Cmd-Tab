@@ -63,6 +63,28 @@ enum SystemSwitcher {
     /// `setNativeEnabled` treats as a no-op.
     private(set) nonisolated(unsafe) static var isNativeDisabled = false
 
+    /// Whether this process is meant to be the owner of ⌘-Tab right now: the app is running and its
+    /// trigger *is* ⌘-Tab. A custom trigger leaves the window server's switcher alone, and then
+    /// neither the hand-back below nor `reassertIfNeeded` has anything to do.
+    ///
+    /// `nonisolated(unsafe)` for the same reason as `isNativeDisabled`: written on the main thread
+    /// from `SwitcherController`'s start/stop and read there by `KeyboardOwnershipMonitor`'s poll. A
+    /// `Bool` cannot tear, and the worst a race can do is make one 0.75s poll answer for the moment
+    /// before the trigger changed, which the next poll corrects.
+    private(set) nonisolated(unsafe) static var ownsCommandTab = false
+
+    /// True while ⌘-Tab has been handed back to the window server *on purpose* — because some
+    /// process holds secure input, and during that time the event tap receives no keys at all, so
+    /// keeping the key to ourselves is what made the user's ⌘-Tab do nothing. See
+    /// `KeyboardOwnershipMonitor` for the edges and `SecureInputHandback` for the timing.
+    ///
+    /// This has to be explicit rather than inferred from `isNativeDisabled`, because the two say
+    /// different things: while handed back the window server has the key *enabled*, which is exactly
+    /// what a stray `setNativeEnabled(true)` from another process looks like — and the whole job of
+    /// `reassertIfNeeded` is to fight that case. Left implicit, the reassert would take the key back
+    /// out of the window server's hands moments after giving it, and the press would still do nothing.
+    private(set) nonisolated(unsafe) static var isHandedBack = false
+
     /// Posted when `isNativeDisabled` changes, on whichever thread changed it. The Settings Recovery
     /// row and the menu-bar status line both read the flag directly, and nothing told them it had
     /// moved: after Restore the button stayed enabled and the subtitle went on saying the system
@@ -98,6 +120,35 @@ enum SystemSwitcher {
         return ok
     }
 
+    /// Records whether taking ⌘-Tab over is this process's job at all. Called by
+    /// `SwitcherController` when it starts, when the trigger changes and when it stops.
+    ///
+    /// Losing ownership also drops the hand-back state: if the trigger stops being ⌘-Tab while the
+    /// key is with the window server, it is already where the new trigger wants it, and re-taking it
+    /// here would disable ⌘-Tab for the user with nothing left to restore it.
+    static func setOwnsCommandTab(_ owns: Bool) {
+        ownsCommandTab = owns
+        if !owns { isHandedBack = false }
+    }
+
+    /// Gives ⌘-Tab back to the window server so that it keeps working while secure input has the tap
+    /// deaf. Returns true when a hand-back actually happened. Silent: the caller logs, because it is
+    /// the one that knows which process holds secure input.
+    @discardableResult
+    static func handBackToWindowServer() -> Bool {
+        guard ownsCommandTab, !isHandedBack else { return false }
+        isHandedBack = true
+        return setNativeEnabled(true)
+    }
+
+    /// Takes ⌘-Tab back after a hand-back. Returns true when the key was with the window server.
+    @discardableResult
+    static func retakeFromWindowServer() -> Bool {
+        guard isHandedBack else { return false }
+        isHandedBack = false
+        return setNativeEnabled(false)
+    }
+
     /// Safe to call from teardown paths that may run more than once.
     ///
     /// Logged, because this is the write that can land in another instance's lap — see the type
@@ -117,7 +168,13 @@ enum SystemSwitcher {
     /// to switch verbose logging on. Returns true when it had to act.
     @discardableResult
     static func reassertIfNeeded() -> Bool {
-        guard isNativeDisabled, isNativeEnabled == true else { return false }
+        // `!isHandedBack`: while the key is deliberately with the window server, `isNativeEnabled`
+        // reading true is the intent rather than the accident this exists to catch, and an
+        // incomplete hand-back leaves `isNativeDisabled` set, so without this guard the reassert
+        // would undo the hand-back on the next activation.
+        guard ownsCommandTab, !isHandedBack, isNativeDisabled, isNativeEnabled == true else {
+            return false
+        }
         Log.general.error(
             """
             system switcher: the native ⌘-Tab was re-enabled underneath us — every press since went \
