@@ -236,9 +236,10 @@ enum KeyboardOwnershipMonitor {
         Log.general.notice(
             """
             secure input: ⌘-Tab is being answered by a Carbon hot key, with the symbolic hot key left \
-            suppressed — our own panel stays up in a password field, one press per step, and the \
-            selection commits after \(SecureInputIdleCommit.defaultDelay, privacy: .public)s without \
-            a press
+            suppressed — our own panel stays up in a password field: hold ⌘, press Tab to step, let go \
+            of ⌘ to commit; a \(SecureInputIdleCommit.defaultDelay, privacy: .public)s countdown stands \
+            in only when no modifier state has been seen at all, and an \
+            \(SecureInputIdleCommit.defaultBackstop, privacy: .public)s backstop catches a lost key-up
             """)
     }
 

@@ -1241,11 +1241,21 @@ and logs are in `.backup/hotkey-probe/`:
 - **The panel is ours again:** same target order, same drawing, same switch, including the
   cross-Desktop travel. One press = one step, and the selection is chosen and drawn by the same code
   the tap path uses.
-- **The commitment:** the ordinary release of ⌘ when the tap receives that modifier change (it does,
-  measured — see limitation 2), and otherwise an idle countdown,
-  `SecureInputIdleCommit.defaultDelay` = **0.6s**, restarted by every press. Either way it commits
-  through the ordinary commit path, so a target on another Desktop travels exactly as it does from
-  the tap.
+- **The gesture is the ordinary one: hold ⌘, press Tab to step, let go of ⌘ to commit.** The panel
+  stays up for as long as ⌘ is down, however long the pause between taps, and another Tab press
+  carries on to the next target. That is not a coincidence — the release of ⌘ reaches the tap as a
+  `flagsChanged` even under secure input (measured, see limitation 2), so the session ends through
+  `releaseTrigger` exactly as any other session does.
+- **Two constants, both safety nets, neither the normal path.** `SecureInputIdleCommit.defaultDelay`
+  = **0.6s** runs only when nothing at all is known about the modifier (no `flagsChanged` yet, which
+  is what a scripted or accessibility-driven press looks like); `defaultBackstop` = **8s** measures
+  silence from the last press and exists so a lost key-up cannot leave a panel over a password field
+  that nothing can dismiss. The backstop logs at `.error` when it fires, because it means an event
+  went missing. A press while ⌘ is known to be **held** arms no countdown at all — that was a real
+  defect in the first version of this path, where pausing between taps committed the selection.
+
+   Either way it commits through the ordinary commit path, so a target on another Desktop travels
+   exactly as it does from the tap.
 
 #### The three limitations, and the measurement behind each
 
@@ -1266,10 +1276,16 @@ and logs are in `.backup/hotkey-probe/`:
      ordinary gesture ends the ordinary way — ⌘ comes up, `releaseTrigger` commits — and a real
      password field should feel exactly like any other app. Every session that ends that way says so
      in the log.
-   - **`SecureInputIdleCommit` (0.6s) is the backstop, not a second mechanism.** It is what defines
-     the behaviour when that modifier event *is* lost — which the monitor measurements show is
-     possible on some paths — and it is why a session whose release never arrives still commits
-     instead of hanging. It is also what a scripted or accessibility-driven press relies on.
+   - **A Carbon hot key event carries no modifier flags**, which is why the state has to be tracked
+     rather than read off the press: measured, `GetEventParameter(kEventParamKeyModifiers)` on a
+     registered hot key answers `eventParameterNotFoundErr` (-9870), and so does
+     `kEventParamKeyCode` — the event carries only the `EventHotKeyID`. So
+     `SecureInputIdleCommit` tracks the trigger's modifiers as **held / released / unknown** from
+     `flagsChanged` alone, and only `unknown` licenses the 0.6s countdown.
+   - **The two timers are backstops, not a second mechanism.** 0.6s when nothing is known about the
+     modifier; 8s of silence from the last press as the absolute backstop for a lost key-up, logged
+     at `.error` when it fires. A session whose release arrives — the ordinary case — never sees
+     either.
 3. **Escape cannot dismiss the panel.** Escape is a bare key, and no bare key reaches the tap during
    secure input: Escape was posted with the panel up and nothing happened — no `visible: code=53` in
    the debug log, and the session went on to commit on its countdown. Only `modifier + key`
@@ -1304,15 +1320,14 @@ and logs are in `.backup/hotkey-probe/`:
   drops and re-raises secure input within a frame or two, and taking the keyboard back mid-form is
   the dead-key failure this whole subsystem exists to avoid. On release `.hotkey` unregisters the
   hot key and `.handedBack` re-disables the symbolic one; both edges are logged at `.notice`.
-- **A pending selection is committed, not dropped**, when secure input is released before the
-  countdown runs out. The press has already been spent and the panel is on screen, so the choice is
+- **A pending selection is committed, not dropped**, when secure input is released before anything
+  committed it. The press has already been spent and the panel is on screen, so the choice is
   between the switch the user asked for and a press that evaporates because the password field lost
-  focus first. Committing is also what the ordinary path does the instant its gesture ends; only
-  the signal differs. In practice the countdown gets there first — leaving a mode needs 0.4s of
-  "off" measured on a 0.75s poll, which is longer than the 0.6s countdown — so this fires for a press
-  that lands in the gap while the hot key is still registered. The decision itself is
-  `SecureInputIdleCommit.settle()`, which is pure and tested; `SecureInputHandbackTests` and
-  `SecureInputIdleCommitTests` pin the edges, the debounce and the countdown.
+  focus first. With the countdown suppressed while ⌘ is held, this is reachable in the ordinary way:
+  leaving a mode needs 0.4s of "off" measured on a 0.75s poll, and a held ⌘ means no countdown is
+  running to beat it. The decision itself is `SecureInputIdleCommit.settle()`, which is pure and
+  tested; `SecureInputHandbackTests` and `SecureInputIdleCommitTests` pin the edges, the debounce,
+  the countdown and the backstop.
 - **The bookkeeping matters.** `SystemSwitcher.isHandedBack` stays an explicit flag and is true in
   `.handedBack` only, where the key really is enabled in the window server — `reassertIfNeeded` is a
   no-op there, which is what stops it fighting the hand-back on the next activation. In `.hotkey`
@@ -1321,42 +1336,52 @@ and logs are in `.backup/hotkey-probe/`:
   without touching the window server, and unregisters the Carbon hot key on the spot — a Carbon
   registration belongs to this process and no decision can revoke it.
 
-The behaviour is readable afterwards with plain `log show`. A real secure-input window with three
-⌘-Tab taps in it (Command held, so the panel stays up between them):
+The behaviour is readable afterwards with plain `log show`. A real secure-input window with the
+gesture people actually make — ⌘ held throughout, three Tab presses with a deliberate pause in the
+middle, then ⌘ released:
 
 ```
-17:13:30.579  secure input: on, attributed to pid 86526 (IntelliJ IDEA) — the event tap receives no
-              keys, so ⌘-Tab is being claimed as a Carbon hot key for the duration: our own panel
-              answers it, one press per step; if the registration is refused the symbolic hot key is
-              handed back to the window server instead
-17:13:30.579  secure input: RegisterEventHotKey ⌘-Tab  id=1 keyCode=48 mods=0x100 -> ok
-17:13:30.579  secure input: RegisterEventHotKey ⌘⇧-Tab id=2 keyCode=48 mods=0x300 -> ok
-17:13:30.579  secure input: ⌘-Tab is being answered by a Carbon hot key, with the symbolic hot key
-              left suppressed — our own panel stays up in a password field, one press per step, and
-              the selection commits after 0.600000s without a press
-17:13:32.725  secure input: ⌘-Tab press forward — opening the panel; selection app:86526, idle timer
-              reset, commits at +0.600000s without another press
-17:13:32.908  panel shown: {{185, 416}, {1678, 290}} onscreen=true … targets=14
-17:13:33.130  secure input: ⌘-Tab press forward — 0.405s after the previous press; selection
-              app:54430, idle timer reset, commits at +0.600000s without another press
-17:13:33.535  secure input: ⌘-Tab press forward — 0.405s after the previous press; selection
-              app:65191, idle timer reset, commits at +0.600000s without another press
-17:13:34.142  secure input: idle commit after 0.608s with no press (countdown 0.600000s) —
-              committing app:65191
-17:13:34.151  commit: app:65191 pid 65191
-17:13:34.190  app pick: pid 65191 has nothing on this Desktop, going to front=940 on space 1
-              (current 553)
-17:13:41.078  secure input: released; the tap receives keys again
-17:13:41.078  secure input: released — ⌘-Tab stays as it is until it has stayed off for 0.400000s …
-17:13:41.828  secure input: still released after 0.400000s — ⌘-Tab hot key unregistered; the tap
+17:33:24.071  secure input: on, attributed to pid 54430 (Orca) — the event tap receives no keys, so
+              ⌘-Tab is being claimed as a Carbon hot key for the duration: our own panel answers it,
+              one press per step; if the registration is refused the symbolic hot key is handed back
+              to the window server instead
+17:33:24.072  secure input: RegisterEventHotKey ⌘-Tab  id=1 keyCode=48 mods=0x100 -> ok
+17:33:24.072  secure input: RegisterEventHotKey ⌘⇧-Tab id=2 keyCode=48 mods=0x300 -> ok
+17:33:24.072  secure input: ⌘-Tab is being answered by a Carbon hot key, with the symbolic hot key
+              left suppressed — our own panel stays up in a password field: hold ⌘, press Tab to
+              step, let go of ⌘ to commit; a 0.6s countdown stands in only when no modifier state has
+              been seen at all, and an 8.0s backstop catches a lost key-up
+17:33:26.464  secure input: ⌘-Tab press forward — opening the panel; selection app:1406, no countdown
+              for a held ⌘ — the panel stays up and commits when it is released (backstop 8.000000s)
+17:33:26.630  panel shown: {{185, 480}, {1678, 162}} onscreen=true … targets=13
+17:33:27.142  secure input: ⌘-Tab press forward — 0.678s after the previous press; selection
+              app:37480, no countdown for a held ⌘ — …
+17:33:28.702  secure input: ⌘-Tab press forward — 1.560s after the previous press; selection
+              app:94252, no countdown for a held ⌘ — …          <- nothing committed in the 1.56s gap
+17:33:29.125  secure input: ⌘-Tab released — the tap receives no keys here but does receive modifier
+              changes, so the selection is committed by the release, exactly as it is outside secure
+              input
+17:33:29.129  commit: app:94252 pid 94252
+17:33:29.138  app pick: pid 94252 fronting window 14242, already on this Desktop
+17:33:42.070  secure input: released; the tap receives keys again
+17:33:42.825  secure input: still released after 0.400000s — ⌘-Tab hot key unregistered; the tap
               receives keys again
 ```
 
-A gesture whose release arrives commits with the ordinary `commit:` line and one extra notice —
-`secure input: ⌘-Tab released — the tap receives no keys here but does receive modifier changes, so
-the selection is committed now rather than by the idle countdown`. A refused registration says
-`secure input: could not register ⌘-Tab as a Carbon hot key — falling back to handing ⌘-Tab back to
-the window server`, and then the hand-back's own lines follow.
+The countdown, when it is the thing that ends the gesture (nothing known about the modifier), says
+`secure input: idle commit after 0.601s with no press (countdown 0.600000s) — committing …`. A held
+modifier arriving *after* a countdown was armed says `secure input: countdown cancelled — ⌘ is still
+held (0.35? s into the 0.6s countdown); the panel stays up and commits when it is released`. And the
+backstop, which should not happen outside a lost key-up, is deliberately loud:
+
+```
+17:31:47.407  E  secure input: backstop — no press and no release of ⌘ for 8.0s (backstop 8.000000s),
+              so the key-up was lost; committing app:37480 rather than leaving the panel on screen
+17:31:47.412  commit: app:37480 pid 37480
+```
+
+A refused registration says `secure input: could not register ⌘-Tab as a Carbon hot key — falling
+back to handing ⌘-Tab back to the window server`, and then the hand-back's own lines follow.
 
 The timing lives in `SecureInputHandback` and `SecureInputIdleCommit`, both pure and tested; the
 Carbon registration is `SecureInputHotkey`.
