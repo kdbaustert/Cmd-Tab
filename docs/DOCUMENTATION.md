@@ -1219,6 +1219,45 @@ The state lives in the window server's memory and is never written to
 that: quit Cmd-Tab, or use **Restore System ⌘-Tab** in the menu bar. Quit, SIGTERM, SIGINT and
 SIGHUP all restore it on the way out. SIGKILL and hard crashes cannot — log out.
 
+## Private symbols and portability
+
+Everything private this app calls is resolved with `dlsym` against SkyLight, so a symbol a future
+macOS drops is a `nil` and a logged degradation — never a link failure or a crash. The cross-Desktop
+path leans on four that were already there (`CGSShowSpaces`, `CGSHideSpaces`,
+`CGSManagedDisplaySetCurrentSpace`, `CGSCopySpacesForWindows`) and added two:
+
+| Symbol | Used for | When it is missing |
+|---|---|---|
+| `CGSIsMenuBarVisibleOnSpace` | reads whether the window server is drawing the menu bar for a Space, so the repair only acts when it is actually wrong | `reconcileMenuBar` says so in the log once and leaves the bar alone |
+| `CGSSpaceResetMenuBar` | rebuilds the bar for a Space — the call AppKit itself makes at a fullscreen boundary | the mismatch is logged as an error and the switch still happens |
+
+Both resolve on macOS 27.3 (26C5056a). Neither is a new API: `CGSSpaceResetMenuBar` is what AppKit
+uses around entering and leaving fullscreen, and `CGSIsMenuBarVisibleOnSpace` reads the state that
+handling maintains. A macOS old enough to lack them is also one whose private Space switch this app
+did not support before, so the degradation is the same one that switch already has.
+
+The panel fix needs no symbol at all: it is a rule applied to the answer `CGSCopySpacesForWindows`
+already returned, and a display change that makes that answer unreadable is treated as "no repair"
+rather than as a pin.
+
+Measured on 26C5056a so nobody repeats it: `CGSSetMenuBarSystemOverrideAlpha` resolves and has **no
+visible effect** on a Desktop's menu bar (0.5 and 0.0 both screenshotted unchanged);
+`NSSetMenuBarVisible`, `CGSSetMenuBarVisibilityOverrideOnDisplay`, `HIMenuBarRequestVisibility` and
+`CGSMenuBarSetVisible` do not resolve at all. `CGSSetMenuBarAutohideEnabled` and
+`CGSSetActiveMenuBarDisplayIdentifier` resolve, but the first changes a system preference and the
+second which display owns the bar — neither sets one Space's state.
+
+Presence can be re-checked without building:
+
+```sh
+python3 - <<'PY'
+import ctypes
+lib = ctypes.CDLL("/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight")
+for name in ("CGSIsMenuBarVisibleOnSpace", "CGSSpaceResetMenuBar", "CGSCopySpacesForWindows"):
+    print(name, bool(getattr(lib, name, None)))
+PY
+```
+
 ## Signing
 
 `build.sh` signs with a self-signed certificate called **Cmd-Tab Local**. A certificate's common
