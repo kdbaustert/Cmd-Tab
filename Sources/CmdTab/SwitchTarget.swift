@@ -738,8 +738,34 @@ extension SwitchTarget {
     static func hasWindowOnScreen(
         pid: pid_t, placement: [CGWindowID: SpaceMover.SpaceState]
     ) -> Bool {
-        ownedWindows(pid: pid, options: [.excludeDesktopElements]).contains { window in
-            guard let state = placement[window] else { return false }
+        hasWindowOnScreen(
+            owned: ownedWindows(pid: pid, options: [.excludeDesktopElements]),
+            real: realWindows(pid: pid), placement: placement)
+    }
+
+    /// The rule above over values, and the only place the `real` filter is applied to it.
+    ///
+    /// "Something of this app's is on screen" cannot be asked of the window server's list alone,
+    /// which is why the answer is narrowed to the ids Accessibility vouches for. An app that draws a
+    /// menu bar owns a full-width backing window per display — IntelliJ IDEA's is 2048×32 — and it
+    /// is layer 0, placed on a Space, and every bit as visible to the window server as a document.
+    /// Once one of those has sat on the Desktop in front — which is what a fullscreen Space being
+    /// left behind leaves, and what an activation that did not travel leaves — the app reads as
+    /// permanently on screen, the travel attempt is skipped for it forever, and every pick of that
+    /// app takes the private switch instead. That is the shape of the 1.1.4 report: travel working
+    /// until 13:56, every cross-Desktop switch falling back after it, for the one app with a
+    /// fullscreen Space. `realWindows` is the existing measurement of the same thing — see there,
+    /// where the same surfaces were fronted as if they were windows.
+    ///
+    /// An empty `real` is "no opinion", not "no windows": apps that publish nothing over
+    /// Accessibility until they are active (Chromium, Electron) keep the unfiltered answer rather
+    /// than being declared to have nothing on screen. `isReal` holds that rule.
+    static func hasWindowOnScreen(
+        owned: [CGWindowID], real: Set<CGWindowID>,
+        placement: [CGWindowID: SpaceMover.SpaceState]
+    ) -> Bool {
+        owned.contains { window in
+            guard isReal(window, real), let state = placement[window] else { return false }
             return state.windowSpace == state.currentSpace
         }
     }
@@ -1392,11 +1418,11 @@ extension SwitchTarget {
             // connection, which is what the tools that manage it inject into, and that needs SIP
             // partly disabled. So this is a real limit, not a missing trick.
             //
-            // Doing nothing is the better failure. A pick that silently does not happen is a dead
-            // click; a pick that smears a window across the Desktop the user is looking at reads as
-            // the switcher having *moved their window*, and sends them hunting for it. The fronting
-            // is skipped with it, which costs nothing — off-Space it is measured inert, and it is
-            // only in company with the half-switch above that it paints anything.
+            // Doing nothing is the better failure than a half-composite *when there is a window to
+            // reach*, because a pick that smears a window across the Desktop the user is looking at
+            // reads as the switcher having *moved their window*, and sends them hunting for it. The
+            // fronting is skipped with it, which costs nothing — off-Space it is measured inert, and
+            // it is only in company with the half-switch above that it paints anything.
             //
             // Or rather, doing nothing *was* the only option — the branch now tries the app's own
             // Window menu first, and only does nothing when the window has no entry there. Nothing
@@ -1404,6 +1430,15 @@ extension SwitchTarget {
             // not list leaves focus where it was. The preview strip asks `canReach` the same
             // question before it draws, and reads the same menu, so a thumbnail that would end here
             // with nothing pressed is badged as unreachable rather than left looking clickable.
+            //
+            // **The pick no longer ends in nothing, though.** Every route above moves the *display*,
+            // and none of them can; the private switch below moves its record and leaves the screen
+            // behind. The one thing left that macOS performs itself is app-level activation, which in
+            // this configuration is exactly what the system switcher would do: bring the app forward
+            // where the user is standing and let its other-Desktop windows come along. That is an
+            // animated transition rather than a half-composite, and it is what `gatherHere` asks
+            // for. The cost is the one the brief accepts — a window that lived on another Desktop
+            // may now be here — and it is taken only after both cheaper routes have refused.
             if let state = placement,
                 !canReach(
                     state: state,
@@ -1436,7 +1471,10 @@ extension SwitchTarget {
                 guard
                     let item = menuSearched
                         ? menuItem : windowMenuItem(window: id, pid: pid, title: title)
-                else { return }
+                else {
+                    gatherHere(window: id, pid: pid, generation: generation)
+                    return
+                }
                 frontOnScreenWindow(pid: pid, placement: placed)
                 // The fronting blocks for up to 300ms, long enough for a later pick to arrive.
                 guard isCurrent(generation) else { return }
@@ -1446,7 +1484,10 @@ extension SwitchTarget {
                 // focused display's, though that is reasoned rather than measured — and counting it
                 // would open the gate below on a transition the press never started.
                 let changesBefore = spaceChanges.value
-                guard pressWindowMenuItem(item, window: id) else { return }
+                guard pressWindowMenuItem(item, window: id) else {
+                    gatherHere(window: id, pid: pid, generation: generation)
+                    return
+                }
                 // The same gate the private switch waits behind, and the same give-up: if the
                 // transition never comes, nothing touches the window, so a press macOS ignores
                 // costs a second and gathers nothing.
@@ -1477,6 +1518,34 @@ extension SwitchTarget {
                 awaitingSpaceChange: reveal.switched ? changesBefore : nil,
                 notBefore: reveal.switched ? .now() + spaceSettleDelay : .now())
         }
+    }
+
+    /// Brings the app forward here, with macOS's own transition, when no route can move the display.
+    ///
+    /// The last resort for a pick whose window sits on another Desktop of an app that also has a
+    /// window on this one — the one configuration `canReach` refuses and the Window menu has no
+    /// entry for. macOS will not travel for such an app (the Mission Control rule is satisfied by
+    /// the window already on screen), and the private switch is the half-composited one, so the
+    /// choices are activation or nothing.
+    ///
+    /// Activation is what the system switcher does in the same situation: the app comes forward on
+    /// the Desktop in front of the user and its other-Desktop windows are gathered along with it.
+    /// That is an animated transition the system performs, which is the whole point — and the cost,
+    /// a window arriving from a Desktop it was left on, is the behaviour being matched rather than
+    /// an accident. `settle` then raises whichever window is here now, which after a gather is the
+    /// picked one.
+    private static func gatherHere(window id: CGWindowID, pid: pid_t, generation: UInt64) {
+        Log.general.notice(
+            """
+            focus window \(id, privacy: .public): no Window menu entry to travel with; activating pid \
+            \(pid, privacy: .public) here instead, letting its other-Desktop windows come along
+            """)
+        activate(pid: pid)
+        // No Space change to wait for — that is the premise of this branch — so `settle` starts as
+        // soon as the activation is queued and raises the window the moment it is on this Desktop.
+        settle(
+            window: id, pid: pid, attempts: 14, delay: 0.15, generation: generation,
+            actWhenUnreached: true, awaitingSpaceChange: nil, notBefore: .now())
     }
 
     /// Activates `pid` and waits to see whether macOS travels to the window's Desktop by itself.

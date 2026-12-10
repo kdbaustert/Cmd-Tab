@@ -32,6 +32,8 @@ enum SpaceMover {
     private typealias ShowHideSpacesFn = @convention(c) (Int32, CFArray) -> Void
     private typealias CopySpacesForWindowsFn = @convention(c) (Int32, UInt32, CFArray)
         -> Unmanaged<CFArray>?
+    private typealias MenuBarVisibleFn = @convention(c) (Int32, UInt64) -> Bool
+    private typealias SpaceResetMenuBarFn = @convention(c) (Int32, UInt64) -> Void
 
     /// `nonisolated(unsafe)` because a dyld handle is an opaque pointer and so not `Sendable`.
     /// Safe: it is a `let`, initialised once by the runtime's thread-safe lazy-static machinery and
@@ -54,6 +56,16 @@ enum SpaceMover {
     private static let hideSpaces = symbol("CGSHideSpaces", ShowHideSpacesFn.self)
     private static let copySpacesForWindows =
         symbol("CGSCopySpacesForWindows", CopySpacesForWindowsFn.self)
+    /// The menu bar's two entries on 26C5056a, both window-server calls rather than AppKit's:
+    /// `CGSIsMenuBarVisibleOnSpace` answers what is *drawn* for a Space, and `CGSSpaceResetMenuBar`
+    /// is what AppKit itself asks for when a fullscreen app enters or leaves its Space. See
+    /// `reconcileMenuBar`. Both resolve on this build; `_NSSetMenuBarVisible`,
+    /// `CGSSetMenuBarVisibilityOverrideOnDisplay` and `HIMenuBarRequestVisibility` do not, so they
+    /// are not used.
+    private static let menuBarVisibleOnSpace =
+        symbol("CGSIsMenuBarVisibleOnSpace", MenuBarVisibleFn.self)
+    private static let spaceResetMenuBar =
+        symbol("CGSSpaceResetMenuBar", SpaceResetMenuBarFn.self)
 
     /// Breadth of the per-Space window query. `0x0` misses a window or two per Space and `0x7` pulls
     /// in shadow and helper surfaces that name no switchable window; `0x2` is the setting that
@@ -288,7 +300,134 @@ enum SpaceMover {
                 "space switch: no show/hide symbols; the switch may not re-composite the display")
             setCurrentSpace(cid, display as CFString, space)
         }
+        // The menu bar is part of what a real transition maintains and this switch does not run.
+        // See `reconcileMenuBar`.
+        reconcileMenuBar(onSpace: space, from: origin)
         return true
+    }
+
+    /// Whether `space` is a fullscreen app's own Space — the `type 4` entry in
+    /// `CGSCopyManagedDisplaySpaces` — where the menu bar is the system's to hide, rather than a
+    /// Desktop, where it is drawn. nil when the layout cannot be read.
+    static func isFullScreen(space: UInt64) -> Bool? {
+        isFullScreen(space: space, in: managedDisplays())
+    }
+
+    /// The rule above over a layout, so it can be tested against the `type` values without a
+    /// window server.
+    static func isFullScreen(space: UInt64, in displays: [[String: Any]]) -> Bool? {
+        for display in displays {
+            guard let spaces = display["Spaces"] as? [[String: Any]] else { continue }
+            for entry in spaces where spaceID(from: entry) == space {
+                return (entry["type"] as? Int) == 4
+            }
+        }
+        return nil
+    }
+
+    /// The menu bar's own state for `space`: true when the window server is drawing it, false when
+    /// it is hidden, nil when the symbol or the Space is not there.
+    static func menuBarVisible(onSpace space: UInt64) -> Bool? {
+        guard let menuBarVisibleOnSpace, let mainConnection else { return nil }
+        return menuBarVisibleOnSpace(mainConnection(), space)
+    }
+
+    /// Makes the menu bar follow the Space a private switch has just moved to, and says in the log
+    /// which way that went.
+    ///
+    /// The private switch re-points the window server's record of which Space is current without
+    /// running the transition macOS runs for a real one, and the menu bar is maintained by that
+    /// transition. Two things the user sees follow from it, both reported against 1.1.4: a
+    /// fullscreen Space switched to privately keeps the menu bar drawn over its window, and coming
+    /// back to a Desktop leaves the fullscreen app's menus in the bar while a different app is
+    /// frontmost — the bar keeps the state of the Space it was last built for.
+    ///
+    /// Read rather than assumed. `menuBarVisible(onSpace:)` is the window server's own answer, so a
+    /// bar that is already right costs one round trip and nothing else, and a bar that is wrong is
+    /// reset through `CGSSpaceResetMenuBar` — the call AppKit makes at a fullscreen boundary, which
+    /// has the server rebuild the bar for that Space. If it still disagrees afterwards, or the
+    /// symbol is gone, that is logged as an error rather than left as a silent glitch: on this
+    /// macOS the private switch has no way to force a re-composite, and a build that only pretends
+    /// to have fixed the menu bar would be worse than the one that admits it.
+    ///
+    /// The second half of the repair is deferred, because the menus a Desktop's bar should carry
+    /// belong to whichever app is frontmost *after* the pick's own raise and front, which land
+    /// behind `SwitchTarget.spaceSettleDelay`. Called on the window server's connection from
+    /// whichever queue issued the switch, which every other call in this file already does.
+    static func reconcileMenuBar(onSpace space: UInt64, from origin: UInt64) {
+        guard let mainConnection, let fullScreen = isFullScreen(space: space) else { return }
+        let cid = mainConnection()
+        let wanted = !fullScreen
+        guard let before = menuBarVisible(onSpace: space) else {
+            Log.general.notice(
+                """
+                space switch: cannot read the menu bar for space \(space, privacy: .public) \
+                (CGSIsMenuBarVisibleOnSpace unavailable); leaving it alone
+                """)
+            return
+        }
+        guard before != wanted else {
+            Log.general.notice(
+                """
+                space switch: menu bar already \(wanted ? "shown" : "hidden", privacy: .public) \
+                on space \(space, privacy: .public) as \(fullScreen ? "a fullscreen Space" : "a Desktop", privacy: .public) requires
+                """)
+            return
+        }
+        guard let spaceResetMenuBar else {
+            Log.general.error(
+                """
+                space switch: menu bar \(before ? "shown" : "hidden", privacy: .public) on space \
+                \(space, privacy: .public) where it should be \(wanted ? "shown" : "hidden", privacy: .public); \
+                CGSSpaceResetMenuBar unavailable, so it cannot be corrected
+                """)
+            return
+        }
+        Log.general.notice(
+            """
+            space switch: menu bar \(before ? "shown" : "hidden", privacy: .public) on space \
+            \(space, privacy: .public) where it should be \(wanted ? "shown" : "hidden", privacy: .public); \
+            resetting the bar for that Space
+            """)
+        spaceResetMenuBar(cid, space)
+        // Off the issuing queue: `focusQueue` may still be waiting on this switch, and the bar can
+        // be read back a few tenths of a second later just as well. `DispatchQueue.main` only
+        // because that is where AppKit's own menu bar work is serialised.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            Self.reportMenuBar(after: space, wanted: wanted)
+        }
+        // Leaving a fullscreen Space is the other half of the report: the Desktop that comes up has
+        // to carry the front app's menus, not the fullscreen app's. Rebuilt once the pick's front
+        // has landed, which the caller does ~0.45s after the switch.
+        if isFullScreen(space: origin) == true {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                spaceResetMenuBar(cid, space)
+                Log.general.notice(
+                    """
+                    space switch: menu bar rebuilt for space \(space, privacy: .public) after leaving \
+                    fullscreen space \(origin, privacy: .public)
+                    """)
+            }
+        }
+    }
+
+    /// Says whether the reset in `reconcileMenuBar` took, once the server has had time to apply it.
+    private static func reportMenuBar(after space: UInt64, wanted: Bool) {
+        guard let now = menuBarVisible(onSpace: space) else { return }
+        if now == wanted {
+            Log.general.notice(
+                """
+                space switch: menu bar \(wanted ? "shown" : "hidden", privacy: .public) on space \
+                \(space, privacy: .public) after the reset
+                """)
+        } else {
+            Log.general.error(
+                """
+                space switch: menu bar still \(now ? "shown" : "hidden", privacy: .public) on space \
+                \(space, privacy: .public) after the reset; the private switch cannot make macOS \
+                re-evaluate it
+                """)
+        }
     }
 
     /// Which Space `display` is showing right now, and nothing else.
@@ -526,14 +665,11 @@ enum SpaceMover {
     /// For a `.canJoinAllSpaces` window the server's tag, not AppKit's flag, is what decides whether
     /// an order-in draws: ordered front on a Space it is not tagged with, `isVisible` reads true and
     /// nothing appears. The two can come apart — seen 2026-09-18 with both switcher panels tagged to
-    /// Desktop 1 alone while their behaviour still read `.canJoinAllSpaces`. Measured on macOS 27
-    /// with a control panel: healthy returns every Space id, pinned returns exactly one, and
-    /// `orderFrontRegardless` on another Desktop leaves `kCGWindowIsOnscreen` unset.
+    /// Desktop 1 alone while their behaviour still read `.canJoinAllSpaces`.
     ///
     /// `CGSCopySpacesForWindows` here despite the caveat on `windowSpaces`: that is about placing
     /// *other* apps' windows, where the per-window call answered only for the front Space. For a
-    /// window of our own it returned the full set every time — 17 consecutive healthy shows on
-    /// macOS 27 read all six Spaces, zero false confinements. Mask `0x7`; `0x1`, `0x2` and `0x4`
+    /// window of our own it returned the full set every time. Mask `0x7`; `0x1`, `0x2` and `0x4`
     /// all came back empty.
     ///
     /// Cheap enough to sit on every show path, including the preview strip's per-hover `present`:
@@ -546,10 +682,38 @@ enum SpaceMover {
         guard
             let raw = copySpacesForWindows(
                 mainConnection(), 0x7, [NSNumber(value: window)] as CFArray)?.takeRetainedValue(),
-            let tags = raw as? [NSNumber], tags.count == 1,
-            userSpaceIDs(in: managedDisplays()).count > 1
+            let tags = raw as? [NSNumber]
         else { return nil }
-        return tags[0].uint64Value
+        return confinement(tags.map { $0.uint64Value }, in: managedDisplays())
+    }
+
+    /// The rule above over a tag set and a layout, and the place the "confined" judgement is made.
+    ///
+    /// A window that joins all Spaces is tagged with every Space **of its own display**, not of the
+    /// desk: the displays composite independently, and neither the tag nor the meaning of "all
+    /// Spaces" crosses between them. So a panel on a second monitor with a single Desktop
+    /// legitimately comes back with exactly one tag, and judging that against the Space count of the
+    /// whole desk — which is what this did — read it as pinned. That is the 1.1.4 report exactly:
+    /// 59 of 60 invocations logged `confined to space 520` and a failed repair, every one of them
+    /// the panel on the one-Desktop display, and the panel was in fact on every Space it could be.
+    ///
+    /// The pin this exists to catch is a **multi-Space** display reporting a single Space, which is
+    /// what the 2026-09-18 occurrence was (one Desktop of six). A display with one Space cannot be
+    /// pinned in any way that matters — there is nothing else to show the window on — so a single
+    /// tag there is the healthy reading, not a fault.
+    ///
+    /// A tag naming a Space the layout does not know, or no tag at all, is also nil: both are a
+    /// reading racing a display change, and rebuilding the panel on a guess costs more than a
+    /// missed repair.
+    static func confinement(_ tags: [UInt64], in displays: [[String: Any]]) -> UInt64? {
+        guard tags.count == 1, let space = tags.first else { return nil }
+        for display in displays {
+            guard let spaces = display["Spaces"] as? [[String: Any]],
+                spaces.contains(where: { spaceID(from: $0) == space })
+            else { continue }
+            return spaces.count > 1 ? space : nil
+        }
+        return nil
     }
 
     /// Whether the per-window tag query resolved — evaluated once, and the one place a missing

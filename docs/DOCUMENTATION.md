@@ -1270,6 +1270,25 @@ after that. Remove the identity in Keychain Access to undo it.
 - Windows on other Spaces are listed, and switching to one follows macOS's normal Space-switch
   behavior. The window preview shows them too — only *minimized* windows can't be previewed, since
   they have no live surface to capture.
+- **A cross-Desktop switch prefers macOS's own transition and falls back to the private one.**
+  Activating the app is what travels — animated, with the menu bar handled by the system — and it
+  is what every pick tries first when the target window is on another Desktop. The private
+  `CGSManagedDisplaySetCurrentSpace` switch is the fallback for the configurations macOS will not
+  travel in, and it has two visible costs that are now repaired rather than left: the menu bar is
+  re-read for the Space that was switched to and reset through `CGSSpaceResetMenuBar` when it does
+  not match (hidden on a fullscreen Space, shown with the new front app's menus on a Desktop), and
+  the repair says in the log which way it went. When even that cannot make macOS re-evaluate the
+  bar the line is an error, not silence.
+- **The app that draws the menu bar owns a window it cannot switch to.** A full-width backing
+  window per display, layer 0 and placed on a Space like a document, which is why "does this app
+  have a window on this Desktop" is asked of the windows Accessibility vouches for rather than of
+  the window server's list — see `SwitchTarget.hasWindowOnScreen`. A menu-bar surface sitting on
+  the Desktop in front otherwise makes the app look permanently on screen, and macOS never travels
+  for an app that already has something there.
+- **A panel that joins all Spaces is judged per display.** `CGSCopySpacesForWindows` tags such a
+  window with every Space of *its own* display, so on a second monitor holding a single Desktop the
+  healthy reading is one tag. The all-Spaces repair therefore only fires on a **multi-Space**
+  display reporting a single Space, which is what an actual pin looks like.
 - Moving a window to another **desktop** (Space) works, but not through any API — it is the one
   feature here that drives the interface rather than calling into it, so it is **off by default**
   (`windowTilingDesktopMoves`) and costs about 0.6s of the pointer per press, or 1.3s if it follows. Every private
@@ -1339,7 +1358,7 @@ after that. Remove the identity in Keychain Access to undo it.
 | File | Role |
 | --- | --- |
 | `SystemSwitcher.swift` | The private SkyLight shim that disables the Dock's switcher |
-| `SpaceMover.swift` | Private SkyLight shim for reading a window's Space and switching to it |
+| `SpaceMover.swift` | Private SkyLight shim for reading a window's Space, switching to it, and reconciling the menu bar after a private switch |
 | `DesktopMover.swift` | Moves a window between desktops by performing the drag-into-Mission-Control gesture |
 | `SyntheticEvent.swift` | Marks the mouse events this app posts, so its own gestures ignore them |
 | `FavoritesStore.swift` | Pinned apps, in the user's order, shown as launchable tiles when not running |
