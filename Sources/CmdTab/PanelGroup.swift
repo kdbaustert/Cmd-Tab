@@ -260,8 +260,15 @@ final class PanelGroup {
         panels.forEach { $0.layout() }
     }
 
-    /// Creates or drops panels so there is exactly one per targeted display, and returns whichever
-    /// ones were created — a caller re-targeting a live session has to put those on screen itself.
+    /// Creates or drops panels so there is exactly one per targeted display, replaces any the window
+    /// server has pinned to one Space, and returns whichever ones were created — a caller
+    /// re-targeting a live session has to put those on screen itself.
+    ///
+    /// Replaced rather than repaired: on 2026-12-18 `restoreAllSpaces` failed on the switcher panel
+    /// at every show for 15 minutes ("repair did not take; still confined to space 4"), while the
+    /// preview strip, pinned at the same time, took the same repair. A new window starts with a
+    /// fresh tag set. What pins it is a full-screen Space closing: leave one, take it out of full
+    /// screen, and both panels read only the Space the display landed on, shown or not.
     ///
     /// The pin is stored as a display id rather than an `NSScreen`; see `SwitcherPanel`.
     @discardableResult
@@ -283,6 +290,16 @@ final class PanelGroup {
         while panels.count < targets.count {
             let panel = makePanel()
             panels.append(panel)
+            added.append(panel)
+        }
+        for index in panels.indices {
+            guard let space = SpaceMover.confinement(of: CGWindowID(panels[index].windowNumber))
+            else { continue }
+            Log.general.error(
+                "switcher panel confined to space \(space, privacy: .public); replacing it with a new window")
+            panels[index].orderOut(nil)
+            let panel = makePanel()
+            panels[index] = panel
             added.append(panel)
         }
         for (panel, screen) in zip(panels, targets) {

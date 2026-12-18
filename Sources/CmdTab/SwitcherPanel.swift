@@ -178,7 +178,6 @@ final class SwitcherPanel: NSPanel {
         // on driving `alphaValue` back down underneath the fade-in below.
         settleAlphaAnimation()
         alphaValue = fade ? 0 : 1
-        restoreAllSpaces("switcher panel")
         orderFrontRegardless()
         guard fade else { return }
         NSAnimationContext.runAnimationGroup { ctx in
