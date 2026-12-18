@@ -405,8 +405,9 @@ extension SwitchTarget {
             // read with the identical options — one more `CGWindowListCopyWindowInfo` walk of every
             // window on the machine for the same answer, on the one pick shape that already pays
             // for `placement` and `real` up front for the same reason.
-            let onScreenOwned = ownedWindows(
+            let onScreenRows = ownedWindowRows(
                 pid: pid, options: [.optionOnScreenOnly, .excludeDesktopElements])
+            let onScreenOwned = onScreenRows.compactMap(windowNumber)
 
             // Something of this app's is already in front of us, which is the case nearly every pick
             // takes. What it does *not* license is `activate`: that call is app-level, and an app
@@ -427,7 +428,10 @@ extension SwitchTarget {
             // happened to: nothing else owns the desktop. `.excludeDesktopElements` drops the
             // desktop by request, minimized windows are absent from the on-screen list by
             // definition, and layer 0 keeps panels and menus from counting.
-            if let here = frontWindow(onScreen: onScreenOwned, placement: placement, real: real) {
+            if let here = frontWindow(
+                onScreen: onScreenOwned, placement: placement, real: real,
+                undersized: undersizedWindows(onScreenRows))
+            {
                 Log.general.notice(
                     """
                     app pick: pid \(pid, privacy: .public) fronting window \
@@ -581,18 +585,25 @@ extension SwitchTarget {
     /// asks whether it is a window at all. See `realWindows` — an app's helper surfaces pass the
     /// on-screen test and the Space test alike, and fronting one is a pick that does nothing.
     ///
-    /// Over values rather than the window server, so the three inputs that decide it can be pinned
-    /// by a test. `onScreen` is front-to-back.
+    /// When `real` has no opinion, `undersized` is the same fallback `placedFrontWindow` uses: a
+    /// window-sized one here wins over a helper in front of it, and a lone helper still answers.
+    ///
+    /// Over values rather than the window server, so the inputs that decide it can be pinned by a
+    /// test. `onScreen` is front-to-back.
     static func frontWindow(
         onScreen: [CGWindowID], placement: [CGWindowID: SpaceMover.SpaceState],
-        real: Set<CGWindowID>
+        real: Set<CGWindowID>, undersized: Set<CGWindowID>
     ) -> CGWindowID? {
         let candidates = onScreen.filter { isReal($0, real) }
-        guard !placement.isEmpty else { return candidates.first }
-        return candidates.first { window in
-            guard let state = placement[window] else { return false }
-            return state.windowSpace == state.currentSpace
-        }
+        let here =
+            placement.isEmpty
+            ? candidates
+            : candidates.filter { window in
+                guard let state = placement[window] else { return false }
+                return state.windowSpace == state.currentSpace
+            }
+        guard real.isEmpty else { return here.first }
+        return here.first { !undersized.contains($0) } ?? here.first
     }
 
     /// The window ids Accessibility will vouch for as real windows of `pid`.
@@ -681,19 +692,52 @@ extension SwitchTarget {
     /// anything from a nil.
     ///
     /// The list is in z-order, so the first match is the one the app considers in front.
+    ///
+    /// `real` is nearly always empty on this branch, because `AXWindows` lists only the windows on
+    /// the Space in front: from another Desktop, Ghostty answered with none while the window server
+    /// listed seven. So size is the fallback test, with the floor `TargetProvider.windowOwners`
+    /// already uses. Measured 2026-12-18: a ⌘-1 to a full-screen Ghostty went to its 2056×40
+    /// title-bar strip, z-ordered above the real 2056×1250 window on the same Space, and logged
+    /// `raised=false`. The strip's Space was still the right one: skipping it for the next
+    /// window-sized id instead took a pick to a window on Desktop 4 while macOS travelled to the
+    /// full-screen Space, because z-order across Spaces is not the app's own front order. So only
+    /// the id is swapped, for a window-sized one on the same Space.
     private static func placedFrontWindow(
         pid: pid_t, placement: [CGWindowID: SpaceMover.SpaceState], real: Set<CGWindowID>
     ) -> CGWindowID? {
-        placedWindow(
-            owned: ownedWindows(pid: pid, options: [.excludeDesktopElements]),
-            placement: placement, real: real)
+        let rows = ownedWindowRows(pid: pid, options: [.excludeDesktopElements])
+        return placedWindow(
+            owned: rows.compactMap(windowNumber), placement: placement, real: real,
+            undersized: undersizedWindows(rows))
     }
 
-    /// The rule above, over values. `owned` is front-to-back.
+    /// The rows under `MouseDragGeometry.minimumSize` on either axis: title-bar strips, menu-bar
+    /// backings and the small helper surfaces.
+    private static func undersizedWindows(_ rows: [[String: Any]]) -> Set<CGWindowID> {
+        let floor = MouseDragGeometry.minimumSize
+        let undersized = rows.filter { row in
+            guard let raw = row[kCGWindowBounds as String] as? [String: CGFloat],
+                let bounds = CGRect(dictionaryRepresentation: raw as CFDictionary)
+            else { return false }
+            return bounds.width < floor.width || bounds.height < floor.height
+        }
+        return Set(undersized.compactMap(windowNumber))
+    }
+
+    /// The rule above, over values. `owned` is front-to-back. `undersized` only decides when `real`
+    /// has no opinion, and never changes the Space: an undersized front window with no window-sized
+    /// one beside it is still the answer, as before.
     static func placedWindow(
-        owned: [CGWindowID], placement: [CGWindowID: SpaceMover.SpaceState], real: Set<CGWindowID>
+        owned: [CGWindowID], placement: [CGWindowID: SpaceMover.SpaceState], real: Set<CGWindowID>,
+        undersized: Set<CGWindowID>
     ) -> CGWindowID? {
-        owned.first { isReal($0, real) && placement[$0] != nil }
+        let placed = owned.filter { isReal($0, real) && placement[$0] != nil }
+        guard real.isEmpty, let front = placed.first, undersized.contains(front) else {
+            return placed.first
+        }
+        let space = placement[front]?.windowSpace
+        return placed.first { !undersized.contains($0) && placement[$0]?.windowSpace == space }
+            ?? front
     }
 
     /// Whether a pick of the window at `state` can actually get the user there.
@@ -761,14 +805,21 @@ extension SwitchTarget {
     /// Layer 0 only, and desktop elements excluded, so Finder's desktop — which it owns for the
     /// whole session and which is never something the user switched *to* — never counts.
     private static func ownedWindows(pid: pid_t, options: CGWindowListOption) -> [CGWindowID] {
+        ownedWindowRows(pid: pid, options: options).compactMap(windowNumber)
+    }
+
+    /// The window server's rows behind `ownedWindows`, for a caller that needs more than the ids.
+    private static func ownedWindowRows(pid: pid_t, options: CGWindowListOption) -> [[String: Any]] {
         guard let info = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
         else { return [] }
-        return info.compactMap { window in
-            guard (window[kCGWindowLayer as String] as? Int) == 0,
-                (window[kCGWindowOwnerPID as String] as? pid_t) == pid
-            else { return nil }
-            return window[kCGWindowNumber as String] as? CGWindowID
+        return info.filter { window in
+            (window[kCGWindowLayer as String] as? Int) == 0
+                && (window[kCGWindowOwnerPID as String] as? pid_t) == pid
         }
+    }
+
+    private static func windowNumber(_ row: [String: Any]) -> CGWindowID? {
+        row[kCGWindowNumber as String] as? CGWindowID
     }
 
     /// The `CGWindowID` for a window, by whichever of three routes answers first — each fails on a
@@ -1572,6 +1623,7 @@ extension SwitchTarget {
         // switch: the notification the gate below waits on can post while the activation is still
         // returning, and a count taken after it would wait for a second transition that never comes.
         let changesBefore = spaceChanges.value
+        var travelledElsewhere = false
         rounds: for round in 0..<2 {
             if round > 0 {
                 Log.general.notice(
@@ -1602,6 +1654,7 @@ extension SwitchTarget {
                             \(now, privacy: .public) instead of \(state.windowSpace, privacy: .public); \
                             giving up rather than asking again
                             """)
+                        travelledElsewhere = true
                         break rounds
                     }
                     continue
@@ -1666,10 +1719,10 @@ extension SwitchTarget {
                 \(state.windowSpace, privacy: .public) to \(refreshed.windowSpace, privacy: .public) \
                 instead of travelling
                 """)
-        } else {
-            Log.general.notice(
-                "focus window \(id, privacy: .public): macOS did not travel; using the private switch"
-            )
+        } else if !travelledElsewhere {
+            // What happens next is the caller's call: the Window menu, the private switch, or
+            // nothing. Naming one here put "using the private switch" after "giving up" in the log.
+            Log.general.notice("focus window \(id, privacy: .public): macOS did not travel")
         }
         return .declined(placement: refreshedPlacement)
     }

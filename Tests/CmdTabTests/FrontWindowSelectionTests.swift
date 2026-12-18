@@ -34,7 +34,7 @@ final class FrontWindowSelectionTests: XCTestCase {
         let placement = [phantom: state(window: 1, current: 1), real: state(window: 1, current: 1)]
         XCTAssertEqual(
             SwitchTarget.frontWindow(
-                onScreen: [phantom, real], placement: placement, real: [real]),
+                onScreen: [phantom, real], placement: placement, real: [real], undersized: []),
             real)
     }
 
@@ -46,7 +46,8 @@ final class FrontWindowSelectionTests: XCTestCase {
         let real: CGWindowID = 28680
         let placement = [phantom: state(window: 1, current: 1), real: state(window: 1, current: 1)]
         XCTAssertEqual(
-            SwitchTarget.frontWindow(onScreen: [phantom, real], placement: placement, real: []),
+            SwitchTarget.frontWindow(
+                onScreen: [phantom, real], placement: placement, real: [], undersized: []),
             phantom)
     }
 
@@ -60,7 +61,8 @@ final class FrontWindowSelectionTests: XCTestCase {
         ]
         XCTAssertEqual(
             SwitchTarget.frontWindow(
-                onScreen: [elsewhere, here], placement: placement, real: [elsewhere, here]),
+                onScreen: [elsewhere, here], placement: placement, real: [elsewhere, here],
+                undersized: []),
             here)
     }
 
@@ -71,7 +73,7 @@ final class FrontWindowSelectionTests: XCTestCase {
         XCTAssertNil(
             SwitchTarget.frontWindow(
                 onScreen: [phantom], placement: [phantom: state(window: 1, current: 1)],
-                real: [28680]))
+                real: [28680], undersized: []))
     }
 
     /// An unreadable placement map is the one case on-screen membership answers alone — but it is
@@ -80,8 +82,37 @@ final class FrontWindowSelectionTests: XCTestCase {
         let phantom: CGWindowID = 28691
         let real: CGWindowID = 28680
         XCTAssertEqual(
-            SwitchTarget.frontWindow(onScreen: [phantom, real], placement: [:], real: [real]),
+            SwitchTarget.frontWindow(
+                onScreen: [phantom, real], placement: [:], real: [real], undersized: []),
             real)
+    }
+
+    /// The same fallback on this Desktop, where an empty Accessibility set is a Chromium or
+    /// Electron app that is not active yet. Chrome owns a 233×22 status bubble that can sit on
+    /// screen ahead of its window.
+    func testWithNoAccessibilitySetAnUndersizedWindowHereIsPassedOver() {
+        let bubble: CGWindowID = 2394
+        let window: CGWindowID = 2390
+        let placement = [bubble: state(window: 6, current: 6), window: state(window: 6, current: 6)]
+        XCTAssertEqual(
+            SwitchTarget.frontWindow(
+                onScreen: [bubble, window], placement: placement, real: [], undersized: [bubble]),
+            window)
+    }
+
+    /// Size never makes a window on another Desktop count as here, and a lone helper here still
+    /// answers, as before.
+    func testAnUndersizedWindowHereStillBeatsAWindowElsewhere() {
+        let bubble: CGWindowID = 10
+        let elsewhere: CGWindowID = 11
+        let placement = [
+            bubble: state(window: 6, current: 6), elsewhere: state(window: 4, current: 6),
+        ]
+        XCTAssertEqual(
+            SwitchTarget.frontWindow(
+                onScreen: [bubble, elsewhere], placement: placement, real: [],
+                undersized: [bubble]),
+            bubble)
     }
 
     /// The same rule on the other branch, which asks where an app's windows are rather than whether
@@ -91,7 +122,8 @@ final class FrontWindowSelectionTests: XCTestCase {
         let real: CGWindowID = 28680
         let placement = [phantom: state(window: 1, current: 1), real: state(window: 4, current: 1)]
         XCTAssertEqual(
-            SwitchTarget.placedWindow(owned: [phantom, real], placement: placement, real: [real]),
+            SwitchTarget.placedWindow(
+                owned: [phantom, real], placement: placement, real: [real], undersized: []),
             real)
     }
 
@@ -103,7 +135,55 @@ final class FrontWindowSelectionTests: XCTestCase {
         XCTAssertNil(
             SwitchTarget.placedWindow(
                 owned: [phantom, real], placement: [phantom: state(window: 1, current: 1)],
-                real: [real]))
+                real: [real], undersized: []))
+    }
+
+    /// The measured case: a full-screen Ghostty picked from another Desktop, where Accessibility
+    /// lists none of its windows. The 2056×40 title-bar strip sorts ahead of the real window on the
+    /// same Space, and size is all that is left to tell them apart.
+    func testWithNoAccessibilitySetAnUndersizedWindowIsPassedOver() {
+        let strip: CGWindowID = 1885
+        let window: CGWindowID = 876
+        let placement = [strip: state(window: 81, current: 6), window: state(window: 81, current: 6)]
+        XCTAssertEqual(
+            SwitchTarget.placedWindow(
+                owned: [strip, window], placement: placement, real: [], undersized: [strip]),
+            window)
+    }
+
+    /// The strip only loses its id, not its Space. Measured: with this terminal on Desktop 4 sorting
+    /// between the strip and the full-screen window, taking the next window-sized id went to
+    /// Desktop 4 while macOS travelled to the full-screen Space.
+    func testAnUndersizedFrontWindowKeepsItsSpace() {
+        let strip: CGWindowID = 2301
+        let elsewhere: CGWindowID = 2283
+        let window: CGWindowID = 2297
+        let placement = [
+            strip: state(window: 111, current: 6), elsewhere: state(window: 4, current: 6),
+            window: state(window: 111, current: 6),
+        ]
+        XCTAssertEqual(
+            SwitchTarget.placedWindow(
+                owned: [strip, elsewhere, window], placement: placement, real: [],
+                undersized: [strip]),
+            window)
+    }
+
+    /// Size is a preference, not a filter: an app whose only placed windows are small still has a
+    /// Desktop to go to, and a window-sized one on another Space does not take it there instead.
+    func testAnAppWithOnlyUndersizedPlacedWindowsStillGetsItsFrontOne() {
+        let small: CGWindowID = 10
+        let smaller: CGWindowID = 11
+        let elsewhere: CGWindowID = 12
+        let placement = [
+            small: state(window: 4, current: 1), smaller: state(window: 4, current: 1),
+            elsewhere: state(window: 5, current: 1),
+        ]
+        XCTAssertEqual(
+            SwitchTarget.placedWindow(
+                owned: [small, smaller, elsewhere], placement: placement, real: [],
+                undersized: [small, smaller]),
+            small)
     }
 
     // MARK: - Which apps own a window at all
