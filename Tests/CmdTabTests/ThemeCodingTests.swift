@@ -69,6 +69,31 @@ final class ThemeCodingTests: XCTestCase {
         XCTAssertEqual(negative.blurRadius, Theme.blurRadiusRange.lowerBound)
     }
 
+    /// The two spacings are clamped to what `AppearanceStore` keeps when the theme is applied. Left
+    /// as written, a theme carrying `"iconSpacing": 500` never matched the panel it had just set,
+    /// so the picker read "Custom…" and Rename and Delete stayed disabled.
+    func testOutOfRangeSpacingIsClampedToWhatThePanelKeeps() throws {
+        let wide = try decode(#"{"name":"Wide","iconSpacing":500,"titleSpacing":500}"#)
+        XCTAssertEqual(wide.iconSpacing, Double(Metrics.iconSpacingRange.upperBound))
+        XCTAssertEqual(wide.titleSpacing, Double(Metrics.titleSpacingRange.upperBound))
+
+        let negative = try decode(#"{"name":"Tight","iconSpacing":-3,"titleSpacing":-3}"#)
+        XCTAssertEqual(negative.iconSpacing, Double(Metrics.iconSpacingRange.lowerBound))
+        XCTAssertEqual(negative.titleSpacing, Double(Metrics.titleSpacingRange.lowerBound))
+    }
+
+    /// Import asks this before decoding, because the decoder itself takes any JSON object: a `{}`
+    /// or a `package.json` used to come in as a theme made of the defaults.
+    func testAFileWithNoLookFieldIsNotATheme() {
+        XCTAssertFalse(Theme.hasLookField(Data("{}".utf8)))
+        XCTAssertFalse(Theme.hasLookField(Data(#"{"name":"left-pad","version":"1.3.0"}"#.utf8)))
+        XCTAssertFalse(Theme.hasLookField(Data("[1, 2]".utf8)))
+        XCTAssertFalse(Theme.hasLookField(Data("not json".utf8)))
+        // One field is enough, so a sparse file from an older build still imports.
+        let sparse = ##"{"name":"Sparse","highlightHex":"#ABCDEF"}"##
+        XCTAssertTrue(Theme.hasLookField(Data(sparse.utf8)))
+    }
+
     /// Every preset has to survive its own clamp, or a built-in theme would stop matching itself.
     @MainActor
     func testThePresetsAreWithinTheClampedRanges() {
@@ -76,6 +101,8 @@ final class ThemeCodingTests: XCTestCase {
             XCTAssertTrue(Theme.titleFontSizeRange.contains(preset.titleFontSize), preset.name)
             XCTAssertTrue(Theme.tileCornerRange.contains(preset.tileCorner), preset.name)
             XCTAssertTrue(Theme.blurRadiusRange.contains(preset.blurRadius), preset.name)
+            XCTAssertTrue(Theme.iconSpacingRange.contains(preset.iconSpacing), preset.name)
+            XCTAssertTrue(Theme.titleSpacingRange.contains(preset.titleSpacing), preset.name)
         }
     }
 

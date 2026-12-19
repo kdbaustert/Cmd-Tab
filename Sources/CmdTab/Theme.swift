@@ -52,8 +52,13 @@ extension Theme {
     static let blurRadiusRange: ClosedRange<Double> = 0...50
     static let tileCornerRange: ClosedRange<Double> = 0...24
     static let titleFontSizeRange: ClosedRange<Double> = 8...16
+    /// The two spacings, in the ranges `AppearanceStore` clamps them to when a theme is applied.
+    static let iconSpacingRange: ClosedRange<Double> =
+        Double(Metrics.iconSpacingRange.lowerBound)...Double(Metrics.iconSpacingRange.upperBound)
+    static let titleSpacingRange: ClosedRange<Double> =
+        Double(Metrics.titleSpacingRange.lowerBound)...Double(Metrics.titleSpacingRange.upperBound)
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case name, highlightHex, appearance, material, blurOverride, blurRadius, showNumbers
         case tileCorner, titleFontSize, titleFontName, fade, iconSize, iconSpacing, titleSpacing
         case builtIn
@@ -73,10 +78,14 @@ extension Theme {
     ///
     /// Nor are its *values* under our control, so the three numbers nothing downstream clamps are
     /// clamped here, to the ranges of the sliders that set them. A shared file carrying
-    /// `"titleFontSize": 400` drew a 403pt caption that grew the panel off the screen; the icon and
-    /// spacing sizes need no such treatment, because `Metrics.init` already clamps them. Clamped at
+    /// `"titleFontSize": 400` drew a 403pt caption that grew the panel off the screen. Clamped at
     /// decode rather than at `apply` so the stored theme matches what it draws — otherwise
     /// `sameLook` would compare the clamped panel against the unclamped file and never match.
+    ///
+    /// The two spacings are clamped for that second reason alone. They draw safely either way,
+    /// because `AppearanceStore` clamps them on `apply`, but a file carrying `"iconSpacing": 500`
+    /// then never matched the panel it had just set: the picker read "Custom…" and Rename and
+    /// Delete stayed disabled. The icon size is left as written, since `sameLook` ignores it.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // `try?` on a `T?`-returning call gives `T??`: the outer nil is a decode failure (wrong
@@ -102,9 +111,21 @@ extension Theme {
         titleFontName = value(.titleFontName, "")
         fade = value(.fade, false)
         iconSize = value(.iconSize, 64)
-        iconSpacing = value(.iconSpacing, 18)
-        titleSpacing = value(.titleSpacing, 2)
+        iconSpacing = number(.iconSpacing, 18, in: Self.iconSpacingRange)
+        titleSpacing = number(.titleSpacing, 2, in: Self.titleSpacingRange)
         builtIn = value(.builtIn, false)
+    }
+
+    /// Whether a JSON file carries at least one field of a theme's look.
+    ///
+    /// The decoder above takes any JSON object and answers with the defaults, so Import turned a
+    /// `{}` or a `package.json` into a saved theme called "Imported theme". `name` does not count:
+    /// plenty of JSON files that are not themes have one.
+    static func hasLookField(_ data: Data) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        return CodingKeys.allCases.contains { $0 != .name && object[$0.rawValue] != nil }
     }
 }
 
@@ -326,7 +347,9 @@ final class ThemeStore: ObservableObject {
 
         var theme: Theme
         do {
-            theme = try JSONDecoder().decode(Theme.self, from: try Data(contentsOf: url))
+            let data = try Data(contentsOf: url)
+            guard Theme.hasLookField(data) else { throw CocoaError(.fileReadCorruptFile) }
+            theme = try JSONDecoder().decode(Theme.self, from: data)
         } catch {
             // Reported rather than swallowed. This used to be a `try?`, so an unreadable file made
             // the Import button do nothing whatsoever — no theme, no alert, no log — which is
