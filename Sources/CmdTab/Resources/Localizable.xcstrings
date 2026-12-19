@@ -7260,6 +7260,23 @@
         }
       }
     },
+    "The file could not be written": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be written"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier n'a pas pu être écrit"
+          }
+        }
+      }
+    },
     "The frontmost app's windows — the same list the app-window cycle shows.": {
       "extractionState": "manual",
       "localizations": {

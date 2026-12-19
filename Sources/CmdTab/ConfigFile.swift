@@ -48,6 +48,10 @@ final class ConfigFile: ObservableObject {
     @Published private(set) var isFileEnabled: Bool
     /// The sync switch: keep that file in iCloud Drive, where the other Macs see it.
     @Published private(set) var isICloudSyncEnabled: Bool
+    /// Why the last write of the file failed, in the system's words; nil once a write lands. The
+    /// log line was all there was, so Settings went on showing the mirror as on while every change
+    /// stayed out of the file.
+    @Published private(set) var writeError: String?
 
     /// Whether anything is being mirrored at all. Either switch is reason enough — they ask for the
     /// same machinery and differ only in which directory it points at, which is what lets iCloud
@@ -348,6 +352,7 @@ final class ConfigFile: ObservableObject {
             writeOwed = false
             publishOwed = false
             downloadBaseline = nil
+            writeError = nil
             // The file is deliberately left on disk. It may be a symlink into a repo, or the copy
             // the *other* Macs are still syncing against, and deleting either because a checkbox
             // was unticked is not ours to do.
@@ -360,6 +365,7 @@ final class ConfigFile: ObservableObject {
         writeOwed = false  // nor does a write held for it
         publishOwed = false
         downloadBaseline = nil
+        writeError = nil  // nor a failure to write it
         if adopting, Self.destinationWins(wasMirroring: before.enabled, leaving: before.location) {
             adopt(
                 destination: Self.url,
@@ -616,9 +622,13 @@ final class ConfigFile: ObservableObject {
             // typo and refused to overwrite, so the mirror stopped until someone deleted it.
             try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
             lastSynced = data
+            // Only when there is one to clear: assigning redraws the General pane, and this runs
+            // for every debounced change.
+            if writeError != nil { writeError = nil }
         } catch {
             Log.general.error(
                 "config file write failed: \(error.localizedDescription, privacy: .public)")
+            writeError = error.localizedDescription
         }
     }
 

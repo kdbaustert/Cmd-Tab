@@ -775,6 +775,16 @@ struct GeneralSettings: View {
                     Button("Reveal in Finder", action: config.revealInFinder)
                         .disabled(!config.isEnabled)
                 }
+                // The system's own description of the failure, so data and not interface copy.
+                if let error = config.writeError {
+                    SettingsRow(
+                        title: "The file could not be written", subtitle: error,
+                        isSubtitleVerbatim: true
+                    ) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color.orange)
+                    }
+                }
             }
 
             SettingsSection(
