@@ -796,10 +796,12 @@ final class WindowTilingTests: XCTestCase {
     /// written down twice — the view's group table and the gating predicate the reset reads — and
     /// an arrangement added to one without the other would either be unresettable or be reset from
     /// a tab that never shows it.
+    @MainActor
     func testTheTilingTabShowsExactlyTheArrangementsRestoreDefaultsResets() {
-        XCTAssertEqual(
-            Set(TilingSettings.groups.flatMap(\.arrangements)),
-            Set(WindowArrangement.allCases.filter { !$0.isUngated }))
+        // Read out here: `groups` belongs to a view, and the assertion's arguments are autoclosures
+        // that run off the main actor.
+        let shown = Set(TilingSettings.groups.flatMap(\.arrangements))
+        XCTAssertEqual(shown, Set(WindowArrangement.allCases.filter { !$0.isUngated }))
     }
 
     // MARK: - Trigger collisions
