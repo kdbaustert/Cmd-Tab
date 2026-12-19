@@ -290,7 +290,18 @@ final class ScopedTriggersStore: ObservableObject {
     }
 
     private func load() {
-        scoped = ScopedTriggers(stored: UserDefaults.standard.array(forKey: Key.triggers))
+        let stored = UserDefaults.standard.array(forKey: Key.triggers) ?? []
+        scoped = ScopedTriggers(stored: stored)
+        // Said, because the next `persist` writes only the rows that loaded: a row dropped here
+        // is gone from the config for good, and nothing else would tell the user which edit did it.
+        if scoped.triggers.count < stored.count {
+            Log.general.error(
+                """
+                \(Key.triggers, privacy: .public): ignored \
+                \(stored.count - self.scoped.triggers.count, privacy: .public) entries that are \
+                not [id, key code, modifiers, scope]
+                """)
+        }
     }
 
     private func persist() {

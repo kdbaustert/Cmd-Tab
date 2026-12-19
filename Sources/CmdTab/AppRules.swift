@@ -143,8 +143,12 @@ final class AppRulesStore: ObservableObject {
     private static func load() -> [String: AppRule] {
         guard let raw = UserDefaults.standard.dictionary(forKey: defaultsKey) else { return [:] }
         var out: [String: AppRule] = [:]
+        var skipped = 0
         for (bundleID, value) in raw {
-            guard let fields = value as? [String: Any] else { continue }
+            guard let fields = value as? [String: Any] else {
+                skipped += 1
+                continue
+            }
             var rule = AppRule()
             rule.expandWindows = fields["expandWindows"] as? Bool ?? false
             rule.neverTile = fields["neverTile"] as? Bool ?? false
@@ -156,6 +160,15 @@ final class AppRulesStore: ObservableObject {
                 .flatMap(WindowArrangement.init(rawValue:))
             rule.launchDisplay = fields["launchDisplay"] as? Int
             if !rule.isDefault { out[bundleID] = rule }
+        }
+        // Said, because `persist` rewrites the whole dictionary: an app's entry dropped here is
+        // gone from the config on the next write.
+        if skipped > 0 {
+            Log.general.error(
+                """
+                \(defaultsKey, privacy: .public): ignored \(skipped, privacy: .public) entries \
+                that are not { field: value }
+                """)
         }
         return out
     }
