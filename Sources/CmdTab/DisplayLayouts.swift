@@ -165,6 +165,12 @@ final class DisplayLayouts {
             deskMayHaveChanged()
             return
         }
+        // Not while a restore is waiting out `settleDelay`. The desk is already the new one, so
+        // the check above passes, but the windows are still where macOS threw them: a tick landing
+        // here put that scramble in `latest`, and a second desk change before the next tick filed
+        // it as this desk's layout, over the one about to be restored. `restore` clears `settle`
+        // before it runs, so the capture `restoreNow` asks for itself still goes through.
+        guard settle == nil else { return }
         // Labelled because this is one of the two pieces of main-thread work that run while the
         // app is otherwise idle — every five seconds, and first thing after a wake when the timer
         // is overdue. A stall reported during "unlabelled work" with nothing else in the log was
@@ -280,8 +286,11 @@ final class DisplayLayouts {
         // the restored ones. It once did exactly that, with a comment claiming the opposite, which
         // would have filed the scrambled layout as this desk's the moment a second display change
         // arrived inside the capture interval — corrupting the layout that had just been restored
-        // correctly. The timer owns the refresh; until it ticks, `latest` stays empty and `remember`
-        // files nothing, which is the safe way to be wrong.
+        // correctly. The timer owns the refresh, re-armed so its next tick is a full interval from
+        // now and not whenever it was already due, which could be while these writes are still
+        // landing. Until it ticks, `latest` stays empty and `remember` files nothing, which is the
+        // safe way to be wrong.
+        scheduleCapture()
     }
 
     /// Where a queued restore actually happens.
