@@ -741,10 +741,11 @@ struct GeneralSettings: View {
 
             SettingsSection(
                 title: "Configuration file", anchor: SettingsAnchor.configFile,
-                footer: "Written in place rather than replaced, so a symlink into a dotfiles repo "
-                    + "survives every save. On launch the file wins over local settings — that is "
-                    + "what makes a fresh checkout come up configured, and what makes a second Mac "
-                    + "pick up the settings iCloud sent it rather than publish its own over them."
+                footer: "A symlink into a dotfiles repo survives every save: the file it points to "
+                    + "is replaced, never the link. On launch the file wins over local settings — "
+                    + "that is what makes a fresh checkout come up configured, and what makes a "
+                    + "second Mac pick up the settings iCloud sent it rather than publish its own "
+                    + "over them."
             ) {
                 SettingsToggle(
                     title: "Keep settings in a config file",

@@ -8569,19 +8569,19 @@
         }
       }
     },
-    "Written in place rather than replaced, so a symlink into a dotfiles repo survives every save. On launch the file wins over local settings — that is what makes a fresh checkout come up configured, and what makes a second Mac pick up the settings iCloud sent it rather than publish its own over them.": {
+    "A symlink into a dotfiles repo survives every save: the file it points to is replaced, never the link. On launch the file wins over local settings — that is what makes a fresh checkout come up configured, and what makes a second Mac pick up the settings iCloud sent it rather than publish its own over them.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Written in place rather than replaced, so a symlink into a dotfiles repo survives every save. On launch the file wins over local settings — that is what makes a fresh checkout come up configured, and what makes a second Mac pick up the settings iCloud sent it rather than publish its own over them."
+            "value": "A symlink into a dotfiles repo survives every save: the file it points to is replaced, never the link. On launch the file wins over local settings — that is what makes a fresh checkout come up configured, and what makes a second Mac pick up the settings iCloud sent it rather than publish its own over them."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écrit sur place plutôt que remplacé, pour qu'un lien symbolique vers un dépôt de dotfiles survive à chaque enregistrement. Au lancement, le fichier l'emporte sur les réglages locaux — c'est ce qui fait qu'un dépôt fraîchement cloné démarre configuré, et qu'un second Mac reprend les réglages qu'iCloud lui a envoyés au lieu d'imposer les siens."
+            "value": "Un lien symbolique vers un dépôt de dotfiles survit à chaque enregistrement : c'est le fichier vers lequel il pointe qui est remplacé, jamais le lien. Au lancement, le fichier l'emporte sur les réglages locaux — c'est ce qui fait qu'un dépôt fraîchement cloné démarre configuré, et qu'un second Mac reprend les réglages qu'iCloud lui a envoyés au lieu d'imposer les siens."
           }
         }
       }
