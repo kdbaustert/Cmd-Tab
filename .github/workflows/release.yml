@@ -39,9 +39,12 @@ jobs:
 
       - name: Derive version from the tag
         id: version
+        # Through the environment, as every expression below is: one written into the script is
+        # pasted in before the shell parses it, and a tag name is text someone else chooses.
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           # v0.2.0 -> 0.2.0. CFBundleShortVersionString is a dotted number; the leading v is ours.
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -56,8 +59,10 @@ jobs:
       # DEVELOPER_ID_P12_BASE64 is added as a repo secret — nothing else here needs to change.
       - name: Determine release mode
         id: mode
+        env:
+          CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
         run: |
-          if [[ -n "${{ secrets.DEVELOPER_ID_P12_BASE64 }}" ]]; then
+          if [[ -n "$CERT_P12_BASE64" ]]; then
             echo "mode=notarize" >> "$GITHUB_OUTPUT"
           else
             echo "mode=adhoc" >> "$GITHUB_OUTPUT"
@@ -183,8 +188,9 @@ jobs:
           BUILD: ${{ steps.version.outputs.build }}
           NOTARY_PROFILE: Cmd-Tab
           DOWNLOAD_URL_PREFIX: https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.tag }}/
+          RELEASE_MODE: ${{ steps.mode.outputs.mode }}
         run: |
-          if [[ "${{ steps.mode.outputs.mode }}" == "notarize" ]]; then
+          if [[ "$RELEASE_MODE" == "notarize" ]]; then
             ./release.sh --notarize
           else
             ./release.sh --adhoc
