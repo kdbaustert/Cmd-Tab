@@ -204,6 +204,16 @@ jobs:
           if [[ "$MODE" == "adhoc" ]]; then
             NOTES=$'This build is ad-hoc signed, not notarised — there is no Apple Developer Program\nmembership behind it yet. macOS Gatekeeper will call the download damaged or from an\nunidentified developer on first launch. To open it: right-click Cmd-Tab.app → Open, or run\n`xattr -cr /path/to/Cmd-Tab.app` in Terminal.\n\n'
           fi
+          # A re-run after "Publish the appcast" failed finds the release already there, and
+          # `gh release create` refuses a tag that has one, so the feed could only be published by
+          # deleting the release first. The zip is replaced because the feed entry written below is
+          # signed for the one this run built. Listed first, on its own line, so a query that fails
+          # stops the job instead of reading as "no release yet".
+          RELEASED_TAGS="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+          if grep -qxF -- "$TAG" <<< "$RELEASED_TAGS"; then
+            gh release upload "$TAG" "$ASSET" --clobber
+            exit 0
+          fi
           # --generate-notes writes the changelog from the commits since the last tag, which is the
           # same thing a hand-written one would say for a project of this shape.
           gh release create "$TAG" "$ASSET" \
