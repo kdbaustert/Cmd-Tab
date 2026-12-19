@@ -34,6 +34,13 @@ final class FallbackActionTests: XCTestCase {
         }
     }
 
+    /// Tab is an ordinary key in a session opened by another trigger. Typed into the query it shows
+    /// nothing, and the digit jump and the Space preview stop, because the query is not empty now.
+    func testTabNeverTypesIntoTheQuery() {
+        XCTAssertFalse(SwitcherController.isTypable("\t", allowsPunctuation: false))
+        XCTAssertFalse(SwitcherController.isTypable("\t", allowsPunctuation: true))
+    }
+
     func testAnyEnabledReportsEachFallbackOnItsOwn() {
         var settings = SwitcherFallbacks.Settings(
             offerURL: false, offerSearch: false, offerShell: false, searchTemplate: "")

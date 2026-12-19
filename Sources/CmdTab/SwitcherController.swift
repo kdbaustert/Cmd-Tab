@@ -1676,9 +1676,12 @@ final class SwitcherController {
 
     /// Built once rather than per keystroke: a union of `CharacterSet`s is real work — Unicode
     /// tables merged — and this is asked on the tap callback for every key typed into the filter.
+    ///
+    /// The space alone, not `.whitespaces`, which also holds Tab. In a session whose trigger is
+    /// another key, Tab is an ordinary key, and a "\t" in the query cannot be seen but still turns
+    /// off the digit jump and the Space preview, which both need an empty query.
     private nonisolated static let nameCharacters = CharacterSet.alphanumerics
-        .union(.whitespaces)
-        .union(CharacterSet(charactersIn: "-_.'"))
+        .union(CharacterSet(charactersIn: " -_.'"))
     private nonisolated static let fallbackCharacters = CharacterSet.punctuationCharacters
         .union(.symbols)
 
