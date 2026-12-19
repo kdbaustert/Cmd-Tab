@@ -358,7 +358,7 @@ take. Set `APPCAST_URL` to have it fetch the live feed first.
 
 | Variable | What it does |
 | --- | --- |
-| `APPCAST_URL` | The published feed to append to. Skipped if unset, which starts a fresh appcast. A fetch that fails **stops the release**, rather than generating a feed listing this release alone and publishing it over the real one. |
+| `APPCAST_URL` | The published feed to append to. It is fetched on every run and replaces a copy already at `build/releases/appcast.xml`. If unset, that copy is extended, and with no copy a fresh appcast starts. A fetch that fails **stops the release**, rather than generating a feed listing this release alone and publishing it over the real one. |
 | `DOWNLOAD_URL_PREFIX` | What each `<enclosure url>` is built from. Defaults to this repo's release-download path for the version being built. |
 
 ## Continuous integration

@@ -241,16 +241,22 @@ cp "$ZIP" "$RELEASES/$ARCHIVE"
 # and generate_appcast, finding no feed to extend, wrote one listing this release alone — which
 # the publish step then put over the real one. The first release is the one case with nothing to
 # fetch, and it says so by leaving APPCAST_URL unset.
-if [[ -n "${APPCAST_URL:-}" ]] && [[ ! -f "$APPCAST" ]]; then
+#
+# The published feed replaces a copy already at $APPCAST. That copy is whatever the last run on
+# this machine wrote, so a release cut anywhere else since then is missing from it, and a feed
+# built on it would be published without that release. The fetch lands in a second file first, so
+# one that fails leaves the copy as it was.
+if [[ -n "${APPCAST_URL:-}" ]]; then
     echo "==> Fetching the published appcast to append to"
-    if ! curl -fsSL "$APPCAST_URL" -o "$APPCAST"; then
-        rm -f "$APPCAST"
+    if ! curl -fsSL "$APPCAST_URL" -o "$APPCAST.fetched"; then
+        rm -f "$APPCAST.fetched"
         echo "==> ERROR: could not fetch the published appcast from $APPCAST_URL" >&2
         echo "    Generating without it would publish a feed that lists only this release." >&2
-        echo "    Put the published feed at $APPCAST yourself, or, for the very first" >&2
+        echo "    To build on the copy at $APPCAST instead, or for the very first" >&2
         echo "    release, unset APPCAST_URL." >&2
         exit 1
     fi
+    mv "$APPCAST.fetched" "$APPCAST"
 fi
 
 # generate_appcast is shown this release's archive and the feed so far, and nothing else.
