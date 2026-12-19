@@ -367,7 +367,9 @@ final class DesktopAssignments {
             desktop assignments: moving \(next.name, privacy: .public) to space \
             \(next.space, privacy: .public)
             """)
-        DesktopMover.move(pid: next.pid, to: .space(next.space), follow: false) { [weak self] in
+        DesktopMover.move(
+            pid: next.pid, to: .space(next.space), follow: false, titleRules: titleRules
+        ) { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.move(remaining, planned: planned) }
             }
