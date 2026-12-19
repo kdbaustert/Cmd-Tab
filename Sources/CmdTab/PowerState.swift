@@ -52,9 +52,4 @@ enum PowerState {
     static func interval(_ base: TimeInterval, conserving: Bool) -> TimeInterval {
         conserving ? base * conservingScale : base
     }
-
-    /// The interval a poll should use right now.
-    static func interval(_ base: TimeInterval) -> TimeInterval {
-        interval(base, conserving: isConserving)
-    }
 }

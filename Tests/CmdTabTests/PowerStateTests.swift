@@ -38,6 +38,5 @@ final class PowerStateTests: XCTestCase {
     /// on a timer for the life of the process.
     func testReadingThePowerSourceAnswersRatherThanFailing() {
         XCTAssertEqual(PowerState.isOnBattery, PowerState.isOnBattery)
-        XCTAssertGreaterThan(PowerState.interval(5), 0)
     }
 }
