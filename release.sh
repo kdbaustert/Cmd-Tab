@@ -277,6 +277,20 @@ if [[ -f "$APPCAST" ]]; then
     cp "$APPCAST" "$STAGING/appcast.xml"
 fi
 
+# generate_appcast is called bare, so it signs with the keychain's default Sparkle account. That is
+# where this app's key lives, and it is also where a key imported for any other app lands. Signing
+# with that one goes through without complaint, so the key is checked against the SUPublicEDKey the
+# bundle ships before anything is signed.
+GENERATE_KEYS="$(dirname "$GENERATE_APPCAST")/generate_keys"
+EXPECTED_KEY="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$APP/Contents/Info.plist")"
+SIGNING_KEY="$("$GENERATE_KEYS" -p || true)"
+if [[ "$SIGNING_KEY" != "$EXPECTED_KEY" ]]; then
+    echo "==> ERROR: the Sparkle key in the keychain is not the one this app ships." >&2
+    echo "    Info.plist: $EXPECTED_KEY" >&2
+    echo "    keychain:   ${SIGNING_KEY:-none found}" >&2
+    exit 1
+fi
+
 echo "==> Generating appcast"
 # The prefix each <enclosure url> is built from. GitHub serves release assets from a stable path, so
 # an entry written today still resolves after the next release moves the "latest" pointer.
