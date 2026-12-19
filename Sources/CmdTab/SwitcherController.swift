@@ -963,7 +963,7 @@ final class SwitcherController {
             TapRouting.Event(
                 keyCode: code, flags: flags, isAutorepeat: isAutorepeat,
                 pressWasWithheld: keyPairing.isWithheld(code)),
-            bindings: routingBindings(),
+            bindings: routingBindings,
             isAppActive: isAppActive,
             isRecording: KeyRecorder.isArmed)
 
@@ -1008,11 +1008,11 @@ final class SwitcherController {
 
     /// The controller's live binding tables, as the lookups `TapRouting` matches against.
     ///
-    /// Rebuilt per event rather than cached: each closure reads a stored property that the settings
-    /// window can change at any moment, and a cached table would answer with the bindings that were
-    /// in force when it was built. The closures capture `self` unowned — this runs on the tap
-    /// callback, synchronously, and the controller outlives the tap it owns.
-    private func routingBindings() -> TapRouting.Bindings {
+    /// Built once, on the first key-down, and still live: each closure reads its stored property
+    /// through `self` when it is called, so a binding the settings window changes is seen by the
+    /// next key. The closures capture `self` unowned — this runs on the tap callback,
+    /// synchronously, and the controller outlives the tap it owns.
+    private lazy var routingBindings: TapRouting.Bindings = {
         TapRouting.Bindings(
             // `isUsableGlobally` on both built-ins, as every other global binding already checks.
             // A config carrying a key code and no modifier made a bare key an opener: every plain
@@ -1041,7 +1041,7 @@ final class SwitcherController {
             tilingMatch: { [unowned self] code, flags in
                 self.tiling.arrangement(code: code, flags: flags)
             })
-    }
+    }()
 
     /// Snaps the focused window. Both reads here are main-thread reads and this runs on the tap's
     /// own callback (which is on the main run loop), so they happen inline; every Accessibility
