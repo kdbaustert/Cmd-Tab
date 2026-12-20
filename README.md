@@ -36,6 +36,7 @@ full documentation — building, every setting, how it works — is in
 - Per-app rules: exclude an app, give it its own shortcut, always list its windows individually,
   or keep tiling shortcuts away from it.
 - Window-title rules to hide, expand or protect specific windows.
+- A Focus filter that hides chosen apps only while a Focus is on.
 - Switching to an app whose windows are all minimized brings one back.
 
 ### Search

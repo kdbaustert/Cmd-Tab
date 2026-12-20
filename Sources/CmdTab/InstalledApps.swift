@@ -33,7 +33,7 @@ enum InstalledApps {
         return urls
     }()
 
-    private static var catalogue: [Entry] = []
+    private(set) static var catalogue: [Entry] = []
     private static var isLoading = false
 
     /// Every bundle id the catalogue has ever held, plus every one that has been seen to launch.

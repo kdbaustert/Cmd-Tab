@@ -7056,23 +7056,6 @@
         }
       }
     },
-    "Star an app to keep it in the switcher even when it isn't running; picking it launches it. Excluded apps never appear.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Star an app to keep it in the switcher even when it isn't running; picking it launches it. Excluded apps never appear."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marquez une application d'une étoile pour la garder dans le sélecteur même lorsqu'elle ne tourne pas ; la choisir la lance. Les applications exclues n'apparaissent jamais."
-          }
-        }
-      }
-    },
     "Start at login": {
       "extractionState": "manual",
       "localizations": {
@@ -9470,6 +9453,23 @@
         }
       }
     },
+    "Star an app to keep it in the switcher even when it isn't running; picking it launches it. Excluded apps never appear. To hide apps only during a Focus, add the Cmd-Tab filter to it in System Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Star an app to keep it in the switcher even when it isn't running; picking it launches it. Excluded apps never appear. To hide apps only during a Focus, add the Cmd-Tab filter to it in System Settings."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marquez une application d'une étoile pour la garder dans le sélecteur même lorsqu'elle ne tourne pas ; la choisir la lance. Les applications exclues n'apparaissent jamais. Pour masquer des apps seulement pendant un mode de concentration, ajoutez-y le filtre Cmd-Tab dans Réglages Système."
+          }
+        }
+      }
+    },
     "Resize neighbours together": {
       "extractionState": "manual",
       "localizations": {
@@ -9500,6 +9500,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Faites glisser le bord entre deux fenêtres placées côte à côte, ou l'une au-dessus de l'autre, et les deux changent de taille."
+          }
+        }
+      }
+    },
+    "Hide Apps in the Switcher": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Apps in the Switcher"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer des apps dans le sélecteur"
+          }
+        }
+      }
+    },
+    "Keeps the apps you choose out of the switcher while this Focus is on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps the apps you choose out of the switcher while this Focus is on."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garde les apps choisies hors du sélecteur tant que ce mode de concentration est activé."
+          }
+        }
+      }
+    },
+    "Apps to Hide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps to Hide"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps à masquer"
+          }
+        }
+      }
+    },
+    "App": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application"
           }
         }
       }

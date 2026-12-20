@@ -25,6 +25,8 @@ import Foundation
 @MainActor
 enum IntentActions {
     static var perform: ((URLCommand) -> Void)?
+    /// Where the Focus filter's list of apps goes. Replaces the last list it was given.
+    static var hideApps: ((Set<String>) -> Void)?
 
     /// Runs `command`, or throws when it cannot run. A Shortcuts step that returns success having
     /// done nothing lets an automation carry on as if the window had moved — so a refusal is an
@@ -239,4 +241,78 @@ enum AllWindowsIntentAction: String, AppEnum {
         .hide: "Hide All Windows",
         .show: "Show All Windows",
     ]
+}
+
+// MARK: - Focus filter
+
+/// Hides chosen apps from the switcher while a Focus is on. Added to a Focus in System Settings,
+/// which is also where the list lives.
+///
+/// The system runs this when the Focus starts, and again with `apps` empty when it ends, so the
+/// list always replaces the last one. It never touches `ExclusionStore`: an app excluded in
+/// Settings has to stay excluded after the Focus is over.
+struct HideAppsFocusFilter: SetFocusFilterIntent {
+    static let title: LocalizedStringResource = "Hide Apps in the Switcher"
+    static let description = IntentDescription(
+        "Keeps the apps you choose out of the switcher while this Focus is on.")
+
+    @Parameter(title: "Apps to Hide")
+    var apps: [FocusFilterApp]?
+
+    var displayRepresentation: DisplayRepresentation {
+        let names = (apps ?? []).map(\.name).formatted(.list(type: .and))
+        return DisplayRepresentation(
+            title: "Hide Apps in the Switcher", subtitle: names.isEmpty ? nil : "\(names)")
+    }
+
+    var bundleIDs: Set<String> { Set((apps ?? []).map(\.id)) }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let hideApps = IntentActions.hideApps else { throw IntentError.unavailable }
+        hideApps(bundleIDs)
+        return .result()
+    }
+
+    /// The apps hidden by the Focus that is on right now. The system only calls `perform` on a
+    /// change, so a launch in the middle of a Focus has to ask.
+    static func currentBundleIDs() async -> Set<String> {
+        // Throws when no Focus with this filter is on, which is the usual case.
+        guard let filter = try? await current else { return [] }
+        return filter.bundleIDs
+    }
+}
+
+struct FocusFilterApp: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "App"
+    static let defaultQuery = FocusFilterAppQuery()
+
+    /// The bundle identifier.
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct FocusFilterAppQuery: EntityStringQuery {
+    /// Answers for every id, an uninstalled app included: one left out here is dropped from the
+    /// saved filter, and the app would show up again if it were reinstalled.
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [FocusFilterApp] {
+        identifiers.map {
+            FocusFilterApp(id: $0, name: FavoritesStore.appInfo(for: $0)?.name ?? $0)
+        }
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [FocusFilterApp] {
+        try await suggestedEntities().filter { $0.name.localizedCaseInsensitiveContains(string) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [FocusFilterApp] {
+        InstalledApps.catalogue
+            .map { FocusFilterApp(id: $0.bundleID, name: $0.name) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 }

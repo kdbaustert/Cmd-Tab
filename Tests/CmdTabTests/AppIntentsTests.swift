@@ -57,6 +57,32 @@ final class AppIntentsTests: XCTestCase {
         XCTAssertEqual(received.last, .activate(bundleID: "com.apple.Safari"), "newline trimmed")
     }
 
+    /// The system runs the filter with no apps when the Focus ends, and that has to clear the list.
+    @MainActor
+    func testTheFocusFilterReplacesTheListAndEndsEmpty() async throws {
+        let saved = IntentActions.hideApps
+        defer { IntentActions.hideApps = saved }
+        var received: [Set<String>] = []
+        IntentActions.hideApps = { received.append($0) }
+
+        let filter = HideAppsFocusFilter()
+        filter.apps = [
+            FocusFilterApp(id: "com.apple.mail", name: "Mail"),
+            FocusFilterApp(id: "com.apple.MobileSMS", name: "Messages"),
+        ]
+        _ = try await filter.perform()
+        _ = try await HideAppsFocusFilter().perform()
+        XCTAssertEqual(received, [["com.apple.mail", "com.apple.MobileSMS"], []])
+    }
+
+    @MainActor
+    func testAnUninstalledAppStaysInTheFocusFilter() async throws {
+        let id = "com.example.cmdtab.no-such-app"
+        let found = try await FocusFilterAppQuery().entities(for: [id])
+        XCTAssertEqual(found.map(\.id), [id])
+        XCTAssertEqual(found.map(\.name), [id])
+    }
+
     /// An identifier no app has is the same silent no-op one layer down — `GlobalActions.activate`
     /// logs it and returns — so the step has to refuse it before the handler ever sees it.
     @MainActor

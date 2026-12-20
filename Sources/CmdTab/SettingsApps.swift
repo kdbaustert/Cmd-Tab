@@ -131,7 +131,8 @@ struct AppsSettings: View {
         SettingsPage(
             title: "Apps",
             subtitle: "Star an app to keep it in the switcher even when it isn't running; picking "
-                + "it launches it. Excluded apps never appear."
+                + "it launches it. Excluded apps never appear. To hide apps only during a Focus, "
+                + "add the Cmd-Tab filter to it in System Settings."
         ) {
             SettingsSection(
                 title: "Direct activation", anchor: SettingsAnchor.directActivation,

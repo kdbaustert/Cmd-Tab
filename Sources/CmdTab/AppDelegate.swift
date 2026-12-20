@@ -115,6 +115,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The Shortcuts/Spotlight actions route through the same entry point the URL scheme uses,
         // so a step and a `cmdtab://` URL cannot drift apart in what they do — see AppIntents.swift.
         IntentActions.perform = { [weak self] command in self?.controller.perform(command) }
+        IntentActions.hideApps = { [weak self] apps in self?.controller.focusHiddenBundleIDs = apps }
+        Task { @MainActor [weak self] in
+            self?.controller.focusHiddenBundleIDs = await HideAppsFocusFilter.currentBundleIDs()
+        }
 
         // The menu's status line reads `SystemSwitcher.isNativeDisabled` as the menu is built, and
         // the menu is rebuilt on a behaviour change — so after Restore in Settings it went on saying

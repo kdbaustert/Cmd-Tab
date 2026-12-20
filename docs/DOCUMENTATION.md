@@ -1138,6 +1138,11 @@ ends a process or closes a window is offered, and the Desktop moves still obey t
 A step that cannot run — Desktop moves switched off, the app not ready, a blank bundle identifier —
 fails with a message instead of reporting success.
 
+There is also a **Focus filter**, which hides apps from the switcher only while a Focus is on. In
+System Settings → Focus, pick a Focus, choose *Add Filter*, then *Cmd-Tab*, and list the apps to
+hide. They are hidden on top of the apps excluded in Settings and come back when the Focus ends, and
+the list is stored by macOS with the Focus, so it is not part of a settings export.
+
 Two build facts are worth knowing, because `swift build` alone produces neither. The system only
 sees intents through `Contents/Resources/Metadata.appintents`, which Xcode builds emit and SwiftPM
 does not — `build.sh` runs the toolchain's `appintentsmetadataprocessor` itself, fed by

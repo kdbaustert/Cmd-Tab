@@ -380,13 +380,20 @@ final class SwitcherController {
 
     /// Kept as a property rather than folded into `SwitcherSettings`: `ExclusionStore` pushes this
     /// on its own change notification, independently of the behaviour block.
-    var excludedBundleIDs: Set<String> {
-        get { provider.excludedBundleIDs }
-        set {
-            guard newValue != provider.excludedBundleIDs else { return }
-            provider.excludedBundleIDs = newValue
-            provider.refresh()
-        }
+    var excludedBundleIDs: Set<String> = [] {
+        didSet { applyExclusions() }
+    }
+
+    /// Apps the current Focus hides, on top of the exclusions. See `HideAppsFocusFilter`.
+    var focusHiddenBundleIDs: Set<String> = [] {
+        didSet { applyExclusions() }
+    }
+
+    private func applyExclusions() {
+        let hidden = excludedBundleIDs.union(focusHiddenBundleIDs)
+        guard hidden != provider.excludedBundleIDs else { return }
+        provider.excludedBundleIDs = hidden
+        provider.refresh()
     }
 
     /// As above, from `FavoritesStore`.
