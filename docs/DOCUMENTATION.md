@@ -1263,11 +1263,11 @@ Changing the certificate changes the requirement, so Accessibility has to be gra
 after that. Remove the identity in Keychain Access to undo it.
 
 ## Known limitations
-- Per-window ordering within an app is a best-effort MRU: it is updated when an app activates (which
-  fires when you click into a window or switch to it), read from that app's focused window. Switching
-  between windows of the *same, already-active* app by clicking doesn't fire an activation, so that
-  case falls back to Accessibility z-order until the next activation catches up. Cross-app ordering
-  is full MRU, tracked from activation notifications.
+- Per-window ordering within an app is a best-effort MRU, read from the app's focused window when it
+  activates and again whenever the app in front reports a focus change
+  (`kAXFocusedWindowChangedNotification`, followed by `FocusedWindowObserver`). An app that doesn't
+  post that notification falls back to Accessibility z-order until its next activation. Cross-app
+  ordering is full MRU, tracked from activation notifications.
 - Windows on other Spaces are listed, and switching to one follows macOS's normal Space-switch
   behavior. The window preview shows them too — only *minimized* windows can't be previewed, since
   they have no live surface to capture.
@@ -1354,6 +1354,7 @@ after that. Remove the identity in Keychain Access to undo it.
 | `SwitcherSettings.swift` | Every preference the switcher reads, as one value applied in a single pass |
 | `RecencyList.swift` | The bounded MRU list behind both "Recently used" orders |
 | `TargetProvider.swift` | Enumerates apps/windows, maintains MRU, caches off-thread |
+| `FocusedWindowObserver.swift` | Reports when the front app moves focus between its own windows |
 | `SwitcherPanel.swift` | Non-activating overlay window |
 | `PanelGroup.swift` | The set of panels — one, or one per display when mirroring — and the cursor poll they share |
 | `SwitcherView.swift` | SwiftUI tile grid and list, and the `Metrics` both are laid out from |

@@ -780,6 +780,7 @@ final class SwitcherController {
             symbolAvailable=\(SystemSwitcher.isAvailable) \
             screenRecording=\(Permissions.canCaptureScreen)
             """)
+        provider.followFrontmostApp()
         provider.refresh { [weak self] targets in
             MainActor.assumeIsolated {
                 Log.targets.notice("initial refresh: \(targets.count) targets")

@@ -215,19 +215,27 @@ final class TargetProvider {
     /// of it. The generation is checked again at the insert, which is the only place that matters.
     private var activationGeneration = 0
 
-    /// Records the just-activated app's focused window as most-recently-used, so window mode can
-    /// order an app's windows by real recency rather than raw AX z-order. Clicking a background app's
-    /// window activates it and fires this too, so the MRU tracks external switches, not just ours.
-    /// Runs the Accessibility read off the main thread — the same event-tap constraint as elsewhere.
+    /// Reports clicks between windows of the app already in front, which post no activation.
+    private lazy var focusObserver = FocusedWindowObserver(queue: axQueue) { [weak self] pid in
+        guard let self else { return }
+        self.touchFocusedWindow(of: pid, generation: self.activationGeneration)
+    }
+
+    /// Follows the app in front at launch. It activated before this process was listening, so clicks
+    /// between its windows went unrecorded until the first switch to another app.
+    func followFrontmostApp() {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        touchFocusedWindow(of: pid, generation: activationGeneration)
+    }
+
     /// Records a window the switcher itself brought forward.
     ///
-    /// `windowMRU` was otherwise written from one place — `touchFocusedWindow`, reached only from
-    /// `didActivateApplicationNotification`. A same-app pick fronts a window *within* the app that
-    /// is already frontmost, so no activation fires and the pick went unrecorded. That is worse
-    /// than not tracking it at all: the single stale entry ranks 0 while every sibling ranks
-    /// `Int.max`, so it outranks the AX z-order the docs say this case falls back to, and stays
-    /// pinned at index 0. A second tap of the same-app chord then re-selected the window already in
-    /// front and the third window of an app was unreachable by tapping.
+    /// A same-app pick fronts a window *within* the app that is already frontmost, so no activation
+    /// fires, and `focusObserver` only hears of it if the app posts focus changes at all. Left
+    /// unrecorded it is worse than not tracking anything: the single stale entry ranks 0 while every
+    /// sibling ranks `Int.max`, so it stays pinned at index 0. A second tap of the same-app chord
+    /// then re-selected the window already in front and the third window of an app was unreachable
+    /// by tapping.
     ///
     /// No generation guard, unlike `touchFocusedWindow`: this is not a late answer to an
     /// asynchronous read, it is the switcher stating what it just did.
@@ -235,6 +243,10 @@ final class TargetProvider {
         windowMRU.touch(id)
     }
 
+    /// Records `pid`'s focused window as most-recently-used, so window mode can order an app's
+    /// windows by real recency rather than raw AX z-order. Called when an app activates and, through
+    /// `focusObserver`, when the front app moves focus between its own windows.
+    /// Runs the Accessibility read off the main thread — the same event-tap constraint as elsewhere.
     private func touchFocusedWindow(
         of pid: pid_t, generation: Int, remaining: Int = TargetProvider.focusedWindowAttempts
     ) {
@@ -243,7 +255,10 @@ final class TargetProvider {
         // so the id would sit at the head of `windowMRU` where nothing can ever match it. It also
         // keeps the read below aimed at another process, which is what makes it IPC and therefore
         // safe to run off the main thread at all.
-        guard pid != ProcessInfo.processInfo.processIdentifier else { return }
+        guard pid != ProcessInfo.processInfo.processIdentifier else { return focusObserver.stop() }
+        // Ahead of the read, so a change between the two is reported rather than missed. Here and
+        // not at the activation, so the retry below also covers an app too new to register with.
+        focusObserver.follow(pid)
         axQueue.async { [weak self] in
             // Only a failure to read the attribute means "ask again". An app that answered with a
             // window whose `CGWindowID` will not resolve has given its final answer — that is the
@@ -269,8 +284,13 @@ final class TargetProvider {
                     // `windowMRU`'s head is meant to be the window in focus now, so an answer the
                     // user has already switched away from must not insert itself there — however
                     // long the read above took to come back.
-                    guard let self, generation == self.activationGeneration else { return }
+                    guard let self, generation == self.activationGeneration,
+                        id != self.windowMRU.entries.first
+                    else { return }
                     self.windowMRU.touch(id)
+                    // A quick tap picks from the cached list, so a list of windows has to be put
+                    // back in order now rather than when the switcher next opens.
+                    if self.cache.contains(where: { $0.windowID != nil }) { self.refresh() }
                 }
             }
         }
