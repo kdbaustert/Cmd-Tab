@@ -748,6 +748,58 @@ final class WindowTilingTests: XCTestCase {
         XCTAssertEqual(WindowTilingStore.bindings(stored: stored), bindings)
     }
 
+    // MARK: - Arrow modifiers for the halves
+
+    func testTheHalvesShipOnControlCommand() {
+        XCTAssertEqual(WindowTilingBindings.defaults.halfArrowModifiers, .controlCommand)
+    }
+
+    func testEachArrowChoiceRebindsTheFourHalvesAndNothingElse() {
+        for choice in HalfArrowModifiers.allCases {
+            var tiling = WindowTilingBindings.defaults
+            tiling.isEnabled = true
+            tiling.bindHalves(to: choice)
+
+            XCTAssertEqual(tiling.halfArrowModifiers, choice)
+            XCTAssertEqual(tiling.arrangement(code: 123, flags: choice.flags), .leftHalf)
+            XCTAssertEqual(tiling.arrangement(code: 124, flags: choice.flags), .rightHalf)
+            XCTAssertEqual(tiling.arrangement(code: 126, flags: choice.flags), .topHalf)
+            XCTAssertEqual(tiling.arrangement(code: 125, flags: choice.flags), .bottomHalf)
+            for arrangement in WindowArrangement.allCases
+            where !WindowArrangement.halves.contains(arrangement) {
+                XCTAssertEqual(tiling.bindings[arrangement], arrangement.defaultHotkey)
+            }
+        }
+    }
+
+    func testArrowChoicesAnotherArrangementHoldsAreNotOffered() {
+        var tiling = WindowTilingBindings.defaults
+        XCTAssertEqual(
+            tiling.freeHalfArrowModifiers,
+            [
+                .controlCommand, .controlOption, .optionCommand, .controlOptionShift,
+                .optionShiftCommand, .controlOptionShiftCommand,
+            ])
+
+        for move in [WindowArrangement.previousDesktop, .nextDesktop] {
+            tiling.bindings[move] = nil
+        }
+        tiling.bindings[.nextDisplay] = HalfArrowModifiers.optionCommand.hotkey(for: .topHalf)
+        XCTAssertTrue(tiling.freeHalfArrowModifiers.contains(.controlOptionCommand))
+        XCTAssertFalse(tiling.freeHalfArrowModifiers.contains(.optionCommand))
+
+        tiling.bindHalves(to: .optionCommand)
+        XCTAssertTrue(tiling.freeHalfArrowModifiers.contains(.optionCommand))
+    }
+
+    func testARecordedOrClearedHalfMatchesNoArrowChoice() {
+        var tiling = WindowTilingBindings.defaults
+        tiling.bindings[.topHalf] = HalfArrowModifiers.controlOption.hotkey(for: .topHalf)
+        XCTAssertNil(tiling.halfArrowModifiers)
+        tiling.bindings[.topHalf] = nil
+        XCTAssertNil(tiling.halfArrowModifiers)
+    }
+
     // MARK: - Restore defaults
 
     /// The Tiling tab's button puts its own rows back and leaves the other two window tabs' chords

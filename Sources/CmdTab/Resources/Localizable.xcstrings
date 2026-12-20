@@ -1514,6 +1514,23 @@
         }
       }
     },
+    "Custom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnalisé"
+          }
+        }
+      }
+    },
     "Custom blur": {
       "extractionState": "manual",
       "localizations": {
@@ -6750,6 +6767,23 @@
         }
       }
     },
+    "Snap with arrow keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snap with arrow keys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancrer avec les flèches"
+          }
+        }
+      }
+    },
     "Snaps the highlighted window to that half of its display — the same tile the global ⌃⌘-arrow chord makes, gap and width cycle included.": {
       "extractionState": "manual",
       "localizations": {
@@ -7324,6 +7358,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le bouton vert : agrandir, ou rétablir une fenêtre zoomée."
+          }
+        }
+      }
+    },
+    "The modifiers that snap a window to a half. Sets all four rows under Halves at once; record a row there to change just one. Combinations another window shortcut uses are not listed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The modifiers that snap a window to a half. Sets all four rows under Halves at once; record a row there to change just one. Combinations another window shortcut uses are not listed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les touches de modification qui ancrent une fenêtre sur une moitié d’écran. Règle d’un coup les quatre lignes sous Moitiés ; enregistrez l’une d’elles pour ne changer que celle-ci. Les combinaisons déjà prises par un autre raccourci de fenêtre ne sont pas proposées."
           }
         }
       }

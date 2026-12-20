@@ -55,7 +55,7 @@ struct TilingSettings: View {
     /// Restore defaults button below resets, and a test holds the two to the same set — see
     /// `WindowTilingBindings.restoreTilingDefaults`.
     static let groups: [(title: String, arrangements: [WindowArrangement])] = [
-        ("Halves", [.leftHalf, .rightHalf, .topHalf, .bottomHalf]),
+        ("Halves", WindowArrangement.halves),
         (
             "Thirds",
             [
@@ -105,6 +105,12 @@ struct TilingSettings: View {
         Binding(get: { store.cycleWidths }, set: { store.cycleWidths = $0 })
     }
 
+    private var halfArrowModifiers: Binding<HalfArrowModifiers?> {
+        Binding(
+            get: { store.tiling.halfArrowModifiers },
+            set: { if let modifiers = $0 { store.bindHalves(to: modifiers) } })
+    }
+
     private var dragSnap: Binding<Bool> {
         Binding(get: { store.dragSnap }, set: { store.dragSnap = $0 })
     }
@@ -141,6 +147,22 @@ struct TilingSettings: View {
                         + "do not wait on this. Defaults sit on ⌃⌘, which macOS leaves almost "
                         + "entirely free.",
                     isOn: isEnabled)
+                SettingsPicker(
+                    title: "Snap with arrow keys",
+                    subtitle: "The modifiers that snap a window to a half. Sets all four rows "
+                        + "under Halves at once; record a row there to change just one. "
+                        + "Combinations another window shortcut uses are not listed.",
+                    selection: halfArrowModifiers
+                ) {
+                    ForEach(store.tiling.freeHalfArrowModifiers, id: \.self) {
+                        SettingsChrome.verbatim($0.displayString)
+                            .tag(HalfArrowModifiers?.some($0))
+                    }
+                    // Only there to name the state: picking it would change nothing.
+                    if store.tiling.halfArrowModifiers == nil {
+                        SettingsChrome.text("Custom").tag(HalfArrowModifiers?.none)
+                    }
+                }
                 SettingsToggle(
                     title: "Snap by dragging",
                     subtitle: "Drag a window's title bar to a screen edge or corner to tile it "

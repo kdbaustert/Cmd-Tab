@@ -220,7 +220,7 @@ enum SettingsIndex {
               "screen", "gap", "gaps", "padding", "margin", "spacing", "inset", "border",
               "fourth", "fourths", "sixth", "sixths", "ninth", "ninths", "grid",
               "tile all", "all windows", "cascade", "drag", "drag snap", "drag to edge",
-              "top edge", "zones"]),
+              "top edge", "zones", "arrow keys", "modifiers"]),
         item("focusDirection", .mouseFocus, anchorFocus, "Focus",
              "Focus window by direction",
              ["focus", "focus left", "focus right", "directional", "navigate", "move focus",

@@ -510,6 +510,9 @@ enum WindowArrangement: String, CaseIterable, Identifiable, Sendable {
     /// The moves, in the order the Windows tab lists them.
     static let moves: [WindowArrangement] = allCases.filter(\.isMove)
 
+    /// The four halves, the ones `HalfArrowModifiers` rebinds together.
+    static let halves: [WindowArrangement] = [.leftHalf, .rightHalf, .topHalf, .bottomHalf]
+
     /// The focus chords, in the order the Windows tab lists them.
     static let focusMoves: [WindowArrangement] = allCases.filter(\.isFocus)
 
@@ -981,6 +984,38 @@ enum TilingGap {
     }
 }
 
+/// The modifiers the Tiling tab offers for snapping to a half with the arrow keys.
+///
+/// ⌥⇧, ⇧⌘ and ⌃⇧ are left out because every text field selects with those arrows. ⌃⌥⌘ and ⌃⇧⌘ are
+/// where the Desktop and display moves ship, so the picker only offers them once those have moved —
+/// see `WindowTilingBindings.freeHalfArrowModifiers`.
+enum HalfArrowModifiers: CaseIterable {
+    case controlCommand, controlOption, optionCommand
+    case controlOptionCommand, controlShiftCommand, controlOptionShift, optionShiftCommand
+    case controlOptionShiftCommand
+
+    var flags: CGEventFlags {
+        switch self {
+        case .controlCommand: return [.maskControl, .maskCommand]
+        case .controlOption: return [.maskControl, .maskAlternate]
+        case .optionCommand: return [.maskAlternate, .maskCommand]
+        case .controlOptionCommand: return [.maskControl, .maskAlternate, .maskCommand]
+        case .controlShiftCommand: return [.maskControl, .maskShift, .maskCommand]
+        case .controlOptionShift: return [.maskControl, .maskAlternate, .maskShift]
+        case .optionShiftCommand: return [.maskAlternate, .maskShift, .maskCommand]
+        case .controlOptionShiftCommand:
+            return [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+        }
+    }
+
+    var displayString: String { CGEventFlags.symbols(for: flags) + " ← → ↑ ↓" }
+
+    /// `half`'s own arrow with these modifiers, or nil for an arrangement that ships unbound.
+    func hotkey(for half: WindowArrangement) -> Hotkey? {
+        half.defaultHotkey.map { Hotkey(keyCode: $0.keyCode, modifierRaw: flags.rawValue) }
+    }
+}
+
 /// The bindings, matched against a keypress by the controller. A value type so the tap thread reads
 /// a snapshot rather than reaching into the store.
 ///
@@ -1057,6 +1092,32 @@ struct WindowTilingBindings: Equatable {
             uniqueKeysWithValues: WindowArrangement.allCases.compactMap { arrangement in
                 arrangement.defaultHotkey.map { (arrangement, $0) }
             }))
+
+    /// The modifiers all four halves share on their own arrows, or nil when any of them has been
+    /// recorded as something else or cleared.
+    var halfArrowModifiers: HalfArrowModifiers? {
+        HalfArrowModifiers.allCases.first { modifiers in
+            WindowArrangement.halves.allSatisfy { bindings[$0] == modifiers.hotkey(for: $0) }
+        }
+    }
+
+    /// The choices that would not put a half on a chord another arrangement holds, plus the one in
+    /// use, which has to stay listed for the picker to show it.
+    var freeHalfArrowModifiers: [HalfArrowModifiers] {
+        let current = halfArrowModifiers
+        return HalfArrowModifiers.allCases.filter { modifiers in
+            var candidate = self
+            candidate.bindHalves(to: modifiers)
+            return modifiers == current
+                || WindowArrangement.halves.allSatisfy { candidate.conflicts(with: $0).isEmpty }
+        }
+    }
+
+    mutating func bindHalves(to modifiers: HalfArrowModifiers) {
+        for half in WindowArrangement.halves {
+            bindings[half] = modifiers.hotkey(for: half)
+        }
+    }
 
     /// Puts the chords the tiling switch governs back to their defaults and leaves every other
     /// binding exactly as it is.
@@ -1492,6 +1553,11 @@ final class WindowTilingStore: ObservableObject {
 
     func set(_ hotkey: Hotkey, for arrangement: WindowArrangement) {
         tiling.bindings[arrangement] = hotkey
+        persist()
+    }
+
+    func bindHalves(to modifiers: HalfArrowModifiers) {
+        tiling.bindHalves(to: modifiers)
         persist()
     }
 
