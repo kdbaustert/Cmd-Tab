@@ -79,7 +79,9 @@ struct SettingsPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 17) {
+            // Lazy because the Tiling page has about 70 rows, and building them all on every visit
+            // held the main thread, and so the keyboard tap, for over 150ms.
+            LazyVStack(alignment: .leading, spacing: 17) {
                 VStack(alignment: .leading, spacing: 3) {
                     SettingsChrome.text(title).font(.system(size: 21, weight: .bold))
                     if let subtitle {
