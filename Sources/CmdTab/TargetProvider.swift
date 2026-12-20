@@ -174,7 +174,7 @@ final class TargetProvider {
         default:
             break
         }
-        refresh()
+        MainLoopMonitor.marking("workspace change") { refresh() }
     }
 
     private func touch(_ pid: pid_t) {

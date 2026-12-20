@@ -45,7 +45,9 @@ enum KeyboardOwnershipMonitor {
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { check() }
+            MainActor.assumeIsolated {
+                MainLoopMonitor.marking("keyboard ownership check") { check() }
+            }
         }
         check()
         for delay in launchChecks {

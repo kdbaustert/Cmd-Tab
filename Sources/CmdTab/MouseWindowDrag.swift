@@ -1553,11 +1553,13 @@ final class ModifierTargetHighlight {
         armTask = nil
         guard let point = anchor, let target = armableTarget(at: point) else { return cancel() }
         self.target = target
-        outline.show(target.bounds)
-        // Shown at the cursor and carried with it by `follow`, so it marks where the pointer is
-        // aiming. The anchor the direction is measured from is no longer drawn; the ring's fill
-        // is what says how far from it the cursor has come.
-        dot.show(at: point)
+        MainLoopMonitor.marking("point-gesture overlays") {
+            outline.show(target.bounds)
+            // Shown at the cursor and carried with it by `follow`, so it marks where the pointer is
+            // aiming. The anchor the direction is measured from is no longer drawn; the ring's fill
+            // is what says how far from it the cursor has come.
+            dot.show(at: point)
+        }
         let fps = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }?
             .maximumFramesPerSecond ?? 60
         ringMoveInterval = 1.0 / Double(max(fps, 30))
@@ -1630,13 +1632,15 @@ final class ModifierTargetHighlight {
         let now = CACurrentMediaTime()
         if now >= ringMoveDue {
             ringMoveDue = now + ringMoveInterval
-            dot.move(to: point)
+            MainLoopMonitor.marking("point-gesture ring") { dot.move(to: point) }
         }
         let next = PointDirection.zone(for: delta)
         guard next != zone else { return }
         zone = next
-        dot.highlight(next)
-        showPreview(next, near: anchor)
+        MainLoopMonitor.marking("point-gesture preview") {
+            dot.highlight(next)
+            showPreview(next, near: anchor)
+        }
     }
 
     /// Draws the destination on the display the gesture started on.
@@ -1783,8 +1787,10 @@ final class ModifierTargetHighlight {
         _ target: (pid: pid_t, bounds: CGRect), bundleID: String?, rules: [CompiledTitleRule]
     ) -> Bool {
         guard rules.mayNeverTile(bundleID) else { return false }
-        let title = AX.window(ofApplication: target.pid, matching: target.bounds)
-            .flatMap { AX.copyString($0, kAXTitleAttribute) } ?? ""
+        let title = MainLoopMonitor.marking("point-gesture title lookup") {
+            AX.window(ofApplication: target.pid, matching: target.bounds)
+                .flatMap { AX.copyString($0, kAXTitleAttribute) } ?? ""
+        }
         return CompiledTitleRule.matches(
             rules, bundleID: bundleID, title: title, action: .neverTile)
     }

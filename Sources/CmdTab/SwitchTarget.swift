@@ -1072,11 +1072,13 @@ extension SwitchTarget {
                 activate pid \(pid, privacy: .public) \
                 (\(app?.localizedName ?? "?", privacy: .public)) allWindows=\(allWindows, privacy: .public)
                 """)
-            if app?.isHidden == true { app?.unhide() }
-            if allWindows {
-                app?.activate(options: .activateAllWindows)
-            } else {
-                app?.activate()
+            MainLoopMonitor.marking("app activate") {
+                if app?.isHidden == true { app?.unhide() }
+                if allWindows {
+                    app?.activate(options: .activateAllWindows)
+                } else {
+                    app?.activate()
+                }
             }
         }
     }

@@ -2161,9 +2161,11 @@ final class SwitcherController {
         beginSession()
         stopWatchdog()
         stopStickyGuards()
-        panels.hide()
-        preview.teardown()
-        quickPreview.dismiss()
+        MainLoopMonitor.marking("panel teardown") {
+            panels.hide()
+            preview.teardown()
+            quickPreview.dismiss()
+        }
         // A thumbnail is a photograph of a moment. Showing the next session what the last one
         // looked like is worse than showing it an icon.
         thumbnails.cancel()
@@ -2254,7 +2256,7 @@ final class SwitcherController {
         // kind and the thing without carrying a window title.
         Log.tap.notice(
             "commit: \(target.id, privacy: .public) pid \(target.pid, privacy: .public)")
-        focus(target)
+        MainLoopMonitor.marking("commit") { focus(target) }
     }
 
     /// Whether committing to `target` should hide it rather than switch to it.
