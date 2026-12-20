@@ -12,13 +12,14 @@ struct AppearanceSettings: View {
     /// The system's own scheme, for a preview whose theme leaves the panel to match it.
     @Environment(\.colorScheme) private var systemScheme
 
-    /// Installed families, resolved once. `availableFontFamilies` walks the font registry, which is
-    /// slow enough to be worth keeping out of a view body that re-evaluates on every slider drag.
-    /// Families that can't be resolved by name are dropped here rather than offered and then
-    /// silently substituted at render time.
-    private static let fontFamilies: [String] = NSFontManager.shared.availableFontFamilies
-        .filter { NSFont(name: $0, size: 12) != nil }
-        .sorted()
+    @ObservedObject private var fonts = FontFamilies.shared
+
+    /// What the "Title font" menu offers. Until the installed families have loaded that is only
+    /// the family in use, so the picker has a row to show as selected.
+    private var titleFontChoices: [String] {
+        guard fonts.names.isEmpty else { return fonts.names }
+        return behavior.titleFontName.isEmpty ? [] : [behavior.titleFontName]
+    }
 
     var body: some View {
         SettingsPage(
@@ -135,13 +136,10 @@ struct AppearanceSettings: View {
                     value: $behavior.titleFontSize,
                     range: 8...16,
                     step: 1)
-                SettingsPicker(
-                    title: "Title font", selection: $behavior.titleFontName, width: 190
-                ) {
-                    Text("System").tag("")
-                    Divider()
-                    ForEach(Self.fontFamilies, id: \.self) { Text($0).tag($0) }
+                SettingsRow(title: "Title font", controlWidth: 190) {
+                    FontPopUp(selection: $behavior.titleFontName, families: titleFontChoices)
                 }
+                .onAppear { fonts.load() }
             }
 
             SettingsSection(title: "Markers", anchor: SettingsAnchor.markers) {
@@ -443,5 +441,95 @@ private struct PreviewHighlight: View {
         shape
             .fill(color.opacity(on ? 0.30 : 0))
             .overlay { shape.strokeBorder(.primary.opacity(on ? 0.28 : 0), lineWidth: 1) }
+    }
+}
+
+/// The "Title font" menu, filled when it opens.
+///
+/// A SwiftUI `Picker` builds an item for every family each time the page appears, open or not.
+struct FontPopUp: NSViewRepresentable {
+    @Binding var selection: String
+    let families: [String]
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton()
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.pick(_:))
+        button.menu?.delegate = context.coordinator
+        context.coordinator.button = button
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.popUp = self
+        select(in: button)
+    }
+
+    /// Adds the family first when the menu lacks it: not opened yet, or the font is uninstalled.
+    private func select(in button: NSPopUpButton) {
+        if button.indexOfItem(withRepresentedObject: selection) < 0 {
+            button.menu?.addItem(Self.item(selection))
+        }
+        button.selectItem(at: button.indexOfItem(withRepresentedObject: selection))
+    }
+
+    /// An empty family is the system font.
+    private static func item(_ family: String) -> NSMenuItem {
+        let title = family.isEmpty ? String(localized: "System") : family
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.representedObject = family
+        return item
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSMenuDelegate {
+        var popUp: FontPopUp
+        weak var button: NSPopUpButton?
+
+        init(_ popUp: FontPopUp) { self.popUp = popUp }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.items = [FontPopUp.item(""), .separator()] + popUp.families.map(FontPopUp.item)
+            if let button { popUp.select(in: button) }
+        }
+
+        @objc func pick(_ sender: NSPopUpButton) {
+            guard let family = sender.selectedItem?.representedObject as? String else { return }
+            popUp.selection = family
+        }
+    }
+}
+
+/// The installed font families, read once and off the main thread.
+///
+/// Walking the font registry and resolving each family took about 300ms for 305 families. As a
+/// static on the view it ran inside the first layout of the Appearance page, on the thread that
+/// services the keyboard tap, so every key press on the Mac waited for it.
+@MainActor
+final class FontFamilies: ObservableObject {
+    static let shared = FontFamilies()
+
+    /// Sorted. Empty until `load` has finished.
+    @Published private(set) var names: [String] = []
+    private var isLoading = false
+
+    func load() {
+        guard names.isEmpty, !isLoading else { return }
+        isLoading = true
+        Task {
+            names = await Task.detached(priority: .userInitiated) { Self.installed() }.value
+            isLoading = false
+        }
+    }
+
+    /// Families that can't be resolved by name are dropped here rather than offered and then
+    /// silently substituted at render time.
+    nonisolated private static func installed() -> [String] {
+        let families = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
+        return families.filter { NSFont(name: $0, size: 12) != nil }.sorted()
     }
 }
