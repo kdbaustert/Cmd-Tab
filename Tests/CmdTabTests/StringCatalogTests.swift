@@ -148,6 +148,8 @@ final class StringCatalogTests: XCTestCase {
         needed += SwitcherAction.allCases.map(\.title)
         needed += SwitcherAction.allCases.map(\.detail)
         needed += MouseDragAction.allCases.map(\.title)
+        needed += PointIndicator.allCases.map(\.title)
+        needed += PointIndicator.allCases.map(\.detail)
         needed += SwitcherScope.allCases.map(\.title)
         for string in Set(needed) {
             XCTAssertTrue(keys.contains(string), "not localizable: \(string.prefix(70))")

@@ -1213,6 +1213,146 @@ enum PointDirection {
     }
 }
 
+/// What the hold-and-point gesture draws on the round plate that follows the cursor.
+///
+/// Every style says the same three things: `track` in grey for the directions on offer, the same
+/// shape in the accent colour for the dead zone, where releasing takes the whole screen, and `lit`
+/// in the accent colour for the direction being pointed at.
+enum PointIndicator: String, CaseIterable {
+    case ring, arrows, dots, screen
+
+    var title: String {
+        switch self {
+        case .ring: return "Ring"
+        case .arrows: return "Arrows"
+        case .dots: return "Dots"
+        case .screen: return "Screen"
+        }
+    }
+
+    /// The one-line explanation under each option in Settings → Mouse & Focus.
+    var detail: String {
+        switch self {
+        case .ring: return "Part of a ring lights up."
+        case .arrows: return "One of eight arrows lights up."
+        case .dots: return "One of eight dots lights up."
+        case .screen: return "A small screen shows the spot."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .ring: return "circle"
+        case .arrows: return "arrow.up.and.down.and.arrow.left.and.right"
+        case .dots: return "circle.dotted"
+        case .screen: return "rectangle.lefthalf.filled"
+        }
+    }
+
+    /// Whether the shapes are filled with their colour rather than stroked in it.
+    var isFilled: Bool { self == .dots || self == .screen }
+
+    /// Whether `lit` faces due east and is turned to the direction, so a change of direction can
+    /// travel round the plate. The screen's is a different rectangle for each zone instead.
+    var turns: Bool { self != .screen }
+
+    /// One weight for the track and the lit part, so the lit part reads as the track filled in
+    /// rather than a second line laid on top of it.
+    static let lineWidth: CGFloat = 5
+    /// Material showing between the shapes and the plate's edge, so they sit *on* the plate the way
+    /// the system's indicators sit on theirs, rather than running round its rim.
+    private static let inset: CGFloat = 5
+    /// How much of the ring is lit, rounded ends included. A quarter, centred on its direction:
+    /// wide enough to read as a filled stretch of ring at a glance, which the 45° a sector strictly
+    /// owns is not at this size.
+    private static let arcDegrees: CGFloat = 90
+    private static let dotRadius: CGFloat = 4.5
+    /// Near a display's own shape, with its corners clear of the plate's edge.
+    private static let screenSize = CGSize(width: 64, height: 42)
+    private static let screenCornerRadius: CGFloat = 4
+
+    /// Every direction at once. `bounds` is the plate's, in y-up space.
+    func track(in bounds: CGRect) -> CGPath {
+        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+        switch self {
+        case .ring:
+            let radius = Self.radius(in: bounds)
+            return CGPath(
+                ellipseIn: CGRect(
+                    x: centre.x - radius, y: centre.y - radius,
+                    width: radius * 2, height: radius * 2),
+                transform: nil)
+        case .arrows, .dots:
+            let mark = lit(.rightHalf, in: bounds)
+            let all = CGMutablePath()
+            for zone in PointDirection.headings {
+                let turn = (PointDirection.heading(of: zone) ?? 0) * .pi / 180
+                all.addPath(
+                    mark,
+                    transform: CGAffineTransform(translationX: centre.x, y: centre.y)
+                        .rotated(by: turn)
+                        .translatedBy(x: -centre.x, y: -centre.y))
+            }
+            return all
+        case .screen:
+            return Self.rounded(Self.screen(in: bounds))
+        }
+    }
+
+    /// The part that lights up for `zone`: facing due east, the zero of
+    /// `PointDirection.heading(of:)`, for a style that `turns`.
+    func lit(_ zone: WindowArrangement, in bounds: CGRect) -> CGPath {
+        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+        let radius = Self.radius(in: bounds)
+        let path = CGMutablePath()
+        switch self {
+        case .ring:
+            // The rounded ends reach past the path's own ends by half the stroke, so the path is
+            // shortened by that much at each end to keep `arcDegrees` true.
+            let half = Self.arcDegrees / 2 * .pi / 180 - (Self.lineWidth / 2) / radius
+            path.addArc(
+                center: centre, radius: radius, startAngle: -half, endAngle: half, clockwise: false)
+        case .arrows:
+            let tip = centre.x + radius
+            path.move(to: CGPoint(x: tip - 6, y: centre.y + 6))
+            path.addLine(to: CGPoint(x: tip, y: centre.y))
+            path.addLine(to: CGPoint(x: tip - 6, y: centre.y - 6))
+        case .dots:
+            let side = Self.dotRadius * 2
+            path.addEllipse(
+                in: CGRect(
+                    x: centre.x + radius - side, y: centre.y - Self.dotRadius,
+                    width: side, height: side))
+        case .screen:
+            let screen = Self.screen(in: bounds)
+            let spot = zone.frame(in: screen, current: screen, fraction: 0.5) ?? screen
+            // `frame(in:)` answers in Accessibility's top-left space; the layer is y-up.
+            return Self.rounded(
+                CGRect(
+                    x: spot.minX, y: screen.minY + screen.maxY - spot.maxY,
+                    width: spot.width, height: spot.height))
+        }
+        return path
+    }
+
+    /// Inset from the plate's edge, then by half the stroke so the stroke stays inside that.
+    private static func radius(in bounds: CGRect) -> CGFloat {
+        (bounds.width - lineWidth) / 2 - inset
+    }
+
+    private static func screen(in bounds: CGRect) -> CGRect {
+        CGRect(
+            x: bounds.midX - screenSize.width / 2, y: bounds.midY - screenSize.height / 2,
+            width: screenSize.width, height: screenSize.height)
+    }
+
+    private static func rounded(_ rect: CGRect) -> CGPath {
+        CGPath(
+            roundedRect: rect, cornerWidth: screenCornerRadius, cornerHeight: screenCornerRadius,
+            transform: nil)
+    }
+}
+
 /// What a change in the held modifiers does to the hold-and-point gesture.
 ///
 /// Pure, because the rule is the part that was wrong and nothing else here can be tested without a
@@ -1722,7 +1862,8 @@ private final class TargetOutline {
 
 
 /// The ring the hold-and-point gesture draws around the cursor, from the moment the chord arms until
-/// it is released.
+/// it is released — or whichever `PointIndicator` was picked in place of the ring, which is the
+/// default and what the names here are for.
 ///
 /// It began as Hookshot's affordance — a dot left where the chord went down, so the direction had a
 /// visible origin — and now rides with the cursor instead, drawn the way the system draws its own
@@ -1738,16 +1879,6 @@ private final class AnchorDot {
     /// The plate's size — the whole footprint. Big enough to read as an indicator around the pointer
     /// rather than a mark beside it, at the cost of being well past Rectangle Pro's 15pt reticle.
     private static let diameter: CGFloat = 90
-    /// Material showing between the ring and the plate's edge, so the ring sits *on* the plate the
-    /// way the system's indicators sit on theirs, rather than running round its rim.
-    private static let inset: CGFloat = 5
-    /// One weight for the track and the arc, as a progress ring has: the arc reads as part of the
-    /// ring filled in, not as a second line laid on top of it.
-    private static let lineWidth: CGFloat = 5
-    /// How much of the ring the arc covers, rounded ends included. A quarter, centred on its
-    /// direction: wide enough to read as a filled stretch of ring at a glance, which the 45° a
-    /// sector strictly owns is not at this size.
-    private static let arcDegrees: CGFloat = 90
     /// How long the arc takes to travel to a new direction. Short enough to finish well before the
     /// next sector change on any real movement, long enough to be seen as travel.
     private static let glide: CFTimeInterval = 0.15
@@ -1767,6 +1898,8 @@ private final class AnchorDot {
     /// `arc`'s rotation in radians, kept unwrapped so the glide can always take the short way.
     private var angle: CGFloat = 0
     private var lit: WindowArrangement?
+    /// The style the layers hold the shapes of, nil until the first show.
+    private var indicator: PointIndicator?
 
     /// `point` is in Cocoa's bottom-up space — straight from `NSEvent.mouseLocation`, no flip.
     func show(at point: CGPoint) {
@@ -1775,15 +1908,20 @@ private final class AnchorDot {
         panel.setFrame(Self.frame(centredOn: point), display: true)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let indicator = SnapAppearance.shared.indicator
+        if indicator != self.indicator { draw(indicator) }
         // Read on every show: the accent is the user's to change in System Settings at any time,
         // and a `CGColor` resolved once would keep the old one. Resolved under the panel's own
         // appearance, which is where it is drawn.
         // The track in the system's adaptive grey, so it reads against the plate whether that is
         // light or dark glass — resolved the same way, and for the same reason, as the accent.
         ring.effectiveAppearance.performAsCurrentDrawingAppearance {
-            track.strokeColor = NSColor.tertiaryLabelColor.cgColor
-            full.strokeColor = NSColor.controlAccentColor.cgColor
-            arc.strokeColor = NSColor.controlAccentColor.cgColor
+            let grey = NSColor.tertiaryLabelColor.cgColor
+            let accent = NSColor.controlAccentColor.cgColor
+            for (layer, color) in [(track, grey), (full, accent), (arc, accent)] {
+                layer.strokeColor = indicator.isFilled ? nil : color
+                layer.fillColor = indicator.isFilled ? color : nil
+            }
         }
         // Straight to the dead zone's full ring, with no fade: whatever the last gesture ended on
         // has no business showing on a ring that has not been pointed anywhere yet.
@@ -1819,6 +1957,12 @@ private final class AnchorDot {
             full.opacity = 1
             return
         }
+        arc.opacity = 1
+        full.opacity = 0
+        if let indicator, !indicator.turns {
+            arc.path = indicator.lit(zone, in: ring.bounds)
+            return
+        }
         let from = angle
         var delta = (heading * .pi / 180 - angle).truncatingRemainder(dividingBy: 2 * .pi)
         if delta > .pi { delta -= 2 * .pi } else if delta <= -.pi { delta += 2 * .pi }
@@ -1835,8 +1979,20 @@ private final class AnchorDot {
             travel.timingFunction = CAMediaTimingFunction(name: .easeOut)
             arc.add(travel, forKey: "travel")
         }
-        arc.opacity = 1
-        full.opacity = 0
+    }
+
+    /// Puts `indicator`'s shapes in the layers, the arc back to facing due east. The layer is y-up,
+    /// so +90° sits at the top on screen (measured), and a positive rotation of `arc` turns it
+    /// anticlockwise to match.
+    private func draw(_ indicator: PointIndicator) {
+        self.indicator = indicator
+        let all = indicator.track(in: ring.bounds)
+        track.path = all
+        full.path = all
+        arc.path = indicator.lit(.rightHalf, in: ring.bounds)
+        arc.removeAnimation(forKey: "travel")
+        angle = 0
+        arc.setValue(angle, forKeyPath: "transform.rotation.z")
     }
 
     func hide() {
@@ -1849,8 +2005,8 @@ private final class AnchorDot {
     }
 
     /// Above the destination block, which is a full half-screen the ring would otherwise be lost
-    /// inside. The plate and the paths are built once here — the panel never changes size — and
-    /// only the colours, which ring layer shows and the arc's rotation change after that.
+    /// inside. The plate and the layers are built once here — the panel never changes size — and
+    /// `draw` gives the layers their shapes when the style is not the one they already hold.
     private func make() -> NSPanel {
         let panel = OverlayPanel.make(level: .statusBar)
         // The one overlay with a shadow: it is a small solid plate, where the others are outlines
@@ -1862,30 +2018,12 @@ private final class AnchorDot {
         ring.wantsLayer = true
         panel.contentView?.addSubview(ring)
 
-        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
-        // Inset from the plate's edge, then by half the stroke so the stroke stays inside that.
-        let radius = (Self.diameter - Self.lineWidth) / 2 - Self.inset
-        let circle = CGPath(
-            ellipseIn: CGRect(
-                x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2),
-            transform: nil)
-        // Facing due east, the zero of `PointDirection.heading(of:)`. The layer is y-up, so +90°
-        // sits at the top on screen (measured), and a positive rotation of `arc` turns it
-        // anticlockwise to match. The rounded ends reach past the path's own ends by half the
-        // stroke, so the path is shortened by that much at each end to keep `arcDegrees` true.
-        let half = Self.arcDegrees / 2 * .pi / 180 - (Self.lineWidth / 2) / radius
-        let arcPath = CGMutablePath()
-        arcPath.addArc(
-            center: centre, radius: radius, startAngle: -half, endAngle: half, clockwise: false)
-        track.path = circle
-        full.path = circle
-        arc.path = arcPath
-        arc.lineCap = .round
         for layer in [track, full, arc] {
             // Turning `arc` about its own centre is turning it about the ring's.
             layer.frame = bounds
-            layer.fillColor = nil
-            layer.lineWidth = Self.lineWidth
+            layer.lineWidth = PointIndicator.lineWidth
+            layer.lineCap = .round
+            layer.lineJoin = .round
             ring.layer?.addSublayer(layer)
         }
         return panel

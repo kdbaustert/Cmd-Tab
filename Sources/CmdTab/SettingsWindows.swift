@@ -533,6 +533,14 @@ struct MouseFocusSettings: View {
                         + "corner and the snap zone lights up: let go there and the window tiles "
                         + "to it, gaps included.",
                     isOn: mouseDragEnabled)
+                SettingsChoice(
+                    title: "Snap icon",
+                    subtitle: "Drawn around the pointer while you hold the modifier and point to "
+                        + "where the window should go.",
+                    selection: $store.pointIndicator,
+                    options: PointIndicator.allCases.map {
+                        .init(value: $0, title: $0.title, detail: $0.detail, symbol: $0.symbol)
+                    })
                 ForEach(MouseDragAction.allCases) { action in
                     SettingsRow(
                         title: action.title,

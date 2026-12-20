@@ -351,6 +351,43 @@ final class MouseWindowDragTests: XCTestCase {
         XCTAssertEqual(PointDirection.heading(of: .bottomLeft), 225)
     }
 
+    /// The layer is y-up and `frame(in:)` is not: a missed flip swaps the top and bottom zones.
+    func testTheScreenIndicatorLightsTheHalfOrQuarterPointedAt() {
+        let plate = CGRect(x: 0, y: 0, width: 90, height: 90)
+        let screen = PointIndicator.screen.track(in: plate).boundingBox
+        func lit(_ zone: WindowArrangement) -> CGRect {
+            PointIndicator.screen.lit(zone, in: plate).boundingBox
+        }
+        XCTAssertEqual(
+            lit(.leftHalf),
+            CGRect(x: screen.minX, y: screen.minY, width: screen.width / 2, height: screen.height))
+        XCTAssertEqual(
+            lit(.topHalf),
+            CGRect(x: screen.minX, y: screen.midY, width: screen.width, height: screen.height / 2))
+        XCTAssertEqual(
+            lit(.bottomRight),
+            CGRect(
+                x: screen.midX, y: screen.minY, width: screen.width / 2, height: screen.height / 2))
+    }
+
+    func testEveryIndicatorStaysInsideTheRoundPlate() {
+        let plate = CGRect(x: 0, y: 0, width: 90, height: 90)
+        let round = CGPath(ellipseIn: plate, transform: nil)
+        for indicator in PointIndicator.allCases {
+            let shape = indicator.track(in: plate)
+            let drawn = indicator.isFilled
+                ? shape
+                : shape.copy(
+                    strokingWithWidth: PointIndicator.lineWidth, lineCap: .round, lineJoin: .round,
+                    miterLimit: 10)
+            drawn.applyWithBlock { element in
+                guard element.pointee.type == .addLineToPoint else { return }
+                XCTAssertTrue(round.contains(element.pointee.points[0]), "\(indicator)")
+            }
+            XCTAssertTrue(plate.insetBy(dx: 4, dy: 4).contains(drawn.boundingBox), "\(indicator)")
+        }
+    }
+
     /// A release before arming snaps only when the pointer was thrown past the dead zone. A tap —
     /// the front of every ⌃⌘ keyboard shortcut — must not maximize the window under the pointer.
     func testAFlickSnapsItsDirectionAndATapDoesNothing() {

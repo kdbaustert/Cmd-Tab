@@ -1264,6 +1264,7 @@ final class WindowTilingStore: ObservableObject {
         static let gapRight = "windowTilingGapRight"
         static let outlineHex = "windowSnapOutlineColorHex"
         static let landingHex = "windowSnapLandingColorHex"
+        static let pointIndicator = "windowSnapPointIndicator"
         static let mouseDrag = "windowMouseDragEnabled"
         static let mouseMove = "windowMouseDragMoveModifiers"
         static let mouseResize = "windowMouseDragResizeModifiers"
@@ -1279,7 +1280,7 @@ final class WindowTilingStore: ObservableObject {
         Key.dragSnapTopHalf, Key.dragSnapBottomThirds,
         Key.followsDesktopMove, Key.pointerFollowsDisplay,
         Key.gap, Key.gapTop, Key.gapBottom, Key.gapLeft, Key.gapRight,
-        Key.outlineHex, Key.landingHex,
+        Key.outlineHex, Key.landingHex, Key.pointIndicator,
         Key.mouseDrag, Key.mouseMove, Key.mouseResize,
         Key.focusFollows, Key.focusFollowsDelay, Key.restoreOnDisplayChange,
         Key.restoreDesktopAssignments,
@@ -1386,6 +1387,16 @@ final class WindowTilingStore: ObservableObject {
         }
     }
 
+    /// What the hold-and-point gesture draws around the cursor.
+    @Published var pointIndicator: PointIndicator = .ring {
+        didSet {
+            guard pointIndicator != oldValue, !isReloading else { return }
+            Self.store(
+                pointIndicator.rawValue, default: PointIndicator.ring.rawValue,
+                at: Key.pointIndicator)
+            SnapAppearance.shared.apply(indicator: pointIndicator)
+        }
+    }
 
     /// Writes a colour as hex, skipping the write when it has none, and removing the key when the
     /// colour is the default — the Reset button used to store today's default as a choice, which no
@@ -1511,10 +1522,11 @@ final class WindowTilingStore: ObservableObject {
         tiling = Self.load()
         mouseDrag = Self.loadMouseDrag()
         focusFollows = Self.loadFocusFollows()
-        loadSnapColors()
+        loadSnapAppearance()
     }
 
-    /// Reads the three snap colours and pushes them into `SnapAppearance` in one go.
+    /// Reads the snap colours and the gesture's indicator and pushes them into `SnapAppearance` in
+    /// one go.
     ///
     /// The `didSet`s **do** run here, and the note that used to sit in this spot said the opposite.
     /// Swift skips property observers only for assignments written inside `init` itself; this is a
@@ -1532,18 +1544,21 @@ final class WindowTilingStore: ObservableObject {
     /// same reason. The single `apply` is kept: it is the one push guaranteed to happen, since an
     /// observer guarded on `!= oldValue` stays silent when the stored colour already equals the
     /// default, and it keeps the load and reload paths identical.
-    private func loadSnapColors() {
+    private func loadSnapAppearance() {
         let outline = Self.loadColor(Key.outlineHex, default: SnapAppearance.defaultOutline)
         let landing = Self.loadColor(Key.landingHex, default: SnapAppearance.defaultLanding)
+        let indicator = UserDefaults.standard.string(forKey: Key.pointIndicator)
+            .flatMap(PointIndicator.init(rawValue:)) ?? .ring
         isReloading = true
         outlineColor = outline
         landingColor = landing
+        pointIndicator = indicator
         isReloading = false
-        SnapAppearance.shared.apply(outline: outline, landing: landing)
+        SnapAppearance.shared.apply(outline: outline, landing: landing, indicator: indicator)
     }
 
-    /// Suppresses the write half of the snap-colour observers while `loadSnapColors` runs. See
-    /// that method.
+    /// Suppresses the write half of the snap-appearance observers while `loadSnapAppearance` runs.
+    /// See that method.
     private var isReloading = false
 
     /// The chord bound to `arrangement`, or nil when the user has cleared it.
@@ -1637,7 +1652,7 @@ final class WindowTilingStore: ObservableObject {
         tiling = Self.load()
         mouseDrag = Self.loadMouseDrag()
         focusFollows = Self.loadFocusFollows()
-        loadSnapColors()
+        loadSnapAppearance()
         onChange?(tiling)
         onMouseDragChange?(mouseDrag)
         onFocusFollowsChange?(focusFollows)

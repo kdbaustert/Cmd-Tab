@@ -485,8 +485,8 @@ final class DragSnap {
 /// Read at show time rather than baked in when a panel is built: the panels are made once and
 /// reused for the life of the app, so anything read at creation would be stale after a change.
 ///
-/// The ring around the cursor in the hold-and-point gesture is not here: it is drawn in the
-/// system's own colours on a glass plate, and has no setting — see `AnchorDot`.
+/// The ring around the cursor in the hold-and-point gesture has only its shape here: it is drawn in
+/// the system's own colours on a glass plate, and they have no setting — see `AnchorDot`.
 @MainActor
 final class SnapAppearance {
     static let shared = SnapAppearance()
@@ -526,6 +526,9 @@ final class SnapAppearance {
     /// With both drawn as borders, the colour and the corner radius are what tell them apart.
     private(set) var landing: NSColor = SnapAppearance.rectangleHighlight
 
+    /// What the hold-and-point gesture draws around the cursor.
+    private(set) var indicator: PointIndicator = .ring
+
     /// Rectangle's `footprintBorderWidth` default.
     static let borderWidth: CGFloat = 2
 
@@ -552,15 +555,16 @@ final class SnapAppearance {
     static var defaultOutline: Color { Color(nsColor: rectangleHighlight) }
     static var defaultLanding: Color { Color(nsColor: rectangleHighlight) }
 
-    /// Pushed by `WindowTilingStore` whenever a colour changes, and read again by each overlay on
-    /// its next `show` — every one of them restyles per-show, so a change made mid-session lands on
+    /// Pushed by `WindowTilingStore` whenever one of these changes, and read again by each overlay
+    /// on its next `show` — every one of them restyles per-show, so a change made mid-session lands on
     /// the next gesture without anything having to be torn down or redrawn.
     ///
     /// Individually optional so a caller can set one without having to know the other, which is
-    /// how the store's two separate `didSet`s use it.
-    func apply(outline: Color? = nil, landing: Color? = nil) {
+    /// how the store's separate `didSet`s use it.
+    func apply(outline: Color? = nil, landing: Color? = nil, indicator: PointIndicator? = nil) {
         if let outline { self.outline = NSColor(outline) }
         if let landing { self.landing = NSColor(landing) }
+        if let indicator { self.indicator = indicator }
     }
 }
 

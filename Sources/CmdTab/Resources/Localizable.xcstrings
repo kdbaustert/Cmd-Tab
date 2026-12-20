@@ -35,6 +35,23 @@
         }
       }
     },
+    "A small screen shows the spot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A small screen shows the spot."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un petit écran montre l'emplacement."
+          }
+        }
+      }
+    },
     "A theme carries only the look — never a shortcut — so importing one can not change what your keys do.": {
       "extractionState": "manual",
       "localizations": {
@@ -643,6 +660,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disposition"
+          }
+        }
+      }
+    },
+    "Arrows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrows"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flèches"
           }
         }
       }
@@ -1803,6 +1837,23 @@
         }
       }
     },
+    "Dots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dots"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points"
+          }
+        }
+      }
+    },
     "Download and install without asking, applying it the next time Cmd-Tab starts. Off keeps the decision yours — this app owns ⌘-Tab for the whole machine, so replacing itself mid-session is worth a prompt.": {
       "extractionState": "manual",
       "localizations": {
@@ -1935,6 +1986,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dessiner une capture en direct de chaque fenêtre en guise de vignette plutôt que l'icône de l'application, avec l'icône de l'application incrustée dans le coin. Cinq icônes Chrome identiques deviennent cinq fenêtres reconnaissables. Nécessite l'autorisation d'enregistrement de l'écran ; les vignettes affichent des icônes jusqu'à l'arrivée de chaque capture, si bien que le panneau n'attend jamais."
+          }
+        }
+      }
+    },
+    "Drawn around the pointer while you hold the modifier and point to where the window should go.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drawn around the pointer while you hold the modifier and point to where the window should go."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessinée autour du pointeur pendant que vous maintenez le modificateur et pointez vers l'endroit où placer la fenêtre."
           }
         }
       }
@@ -4965,6 +5033,40 @@
         }
       }
     },
+    "One of eight arrows lights up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One of eight arrows lights up."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une des huit flèches s'allume."
+          }
+        }
+      }
+    },
+    "One of eight dots lights up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One of eight dots lights up."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un des huit points s'allume."
+          }
+        }
+      }
+    },
     "One target per row, name beside the icon.": {
       "extractionState": "manual",
       "localizations": {
@@ -5250,6 +5352,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Panneau"
+          }
+        }
+      }
+    },
+    "Part of a ring lights up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of a ring lights up."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une partie de l'anneau s'allume."
           }
         }
       }
@@ -6053,6 +6172,23 @@
         }
       }
     },
+    "Ring": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ring"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anneau"
+          }
+        }
+      }
+    },
     "Roundness of the selected tile's highlight.": {
       "extractionState": "manual",
       "localizations": {
@@ -6168,6 +6304,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Raccourcis ciblés"
+          }
+        }
+      }
+    },
+    "Screen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écran"
           }
         }
       }
@@ -6729,6 +6882,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aimanter par glissement"
+          }
+        }
+      }
+    },
+    "Snap icon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snap icon"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icône d'aimantation"
           }
         }
       }
