@@ -290,6 +290,11 @@ final class SwitcherController {
     var activations = DirectActivations() { didSet { publishTapState() } }
     /// The hide-all / show-all chords.
     var allWindows = AllWindowsShortcuts() { didSet { publishTapState() } }
+    /// The chords that mark a window and jump back to it.
+    var markShortcuts = WindowMarkShortcuts() { didSet { publishTapState() } }
+    private lazy var windowMarks = WindowMarks { [weak self] id in
+        self?.provider.noteFocused(window: id)
+    }
     /// Extra triggers that open a narrowed window list.
     var scopedTriggers = ScopedTriggers() { didSet { publishTapState() } }
 
@@ -643,6 +648,7 @@ final class SwitcherController {
             scopedTriggers: scopedTriggers,
             activations: activations,
             allWindows: allWindows,
+            markShortcuts: markShortcuts,
             tiling: tiling,
             shortcuts: shortcuts,
             actionsEnabled: actionsEnabled,
@@ -995,6 +1001,8 @@ final class SwitcherController {
             GlobalActions.activate(bundleID: bundleID)
         case .allWindows(let action):
             GlobalActions.perform(action)
+        case .mark(let action):
+            windowMarks.perform(action)
         case .tile(let arrangement):
             Log.tap.notice("tiling: \(arrangement.rawValue, privacy: .public) matched")
             applyTiling(arrangement)
@@ -1038,6 +1046,9 @@ final class SwitcherController {
             },
             allWindowsMatch: { [unowned self] code, flags in
                 self.allWindows.action(code: code, flags: flags)
+            },
+            markMatch: { [unowned self] code, flags in
+                self.markShortcuts.action(code: code, flags: flags)
             },
             tilingMatch: { [unowned self] code, flags in
                 self.tiling.arrangement(code: code, flags: flags)

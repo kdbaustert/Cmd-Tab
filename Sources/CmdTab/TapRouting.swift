@@ -67,6 +67,7 @@ enum TapRouting {
         var scopedMatch: (Int, CGEventFlags) -> ScopedTrigger?
         var activationMatch: (Int, CGEventFlags) -> String?
         var allWindowsMatch: (Int, CGEventFlags) -> AllWindowsAction?
+        var markMatch: (Int, CGEventFlags) -> WindowMarkAction?
         var tilingMatch: (Int, CGEventFlags) -> WindowArrangement?
 
         init(
@@ -75,6 +76,7 @@ enum TapRouting {
             scopedMatch: @escaping (Int, CGEventFlags) -> ScopedTrigger? = { _, _ in nil },
             activationMatch: @escaping (Int, CGEventFlags) -> String? = { _, _ in nil },
             allWindowsMatch: @escaping (Int, CGEventFlags) -> AllWindowsAction? = { _, _ in nil },
+            markMatch: @escaping (Int, CGEventFlags) -> WindowMarkAction? = { _, _ in nil },
             tilingMatch: @escaping (Int, CGEventFlags) -> WindowArrangement? = { _, _ in nil }
         ) {
             self.openerMatches = openerMatches
@@ -82,6 +84,7 @@ enum TapRouting {
             self.scopedMatch = scopedMatch
             self.activationMatch = activationMatch
             self.allWindowsMatch = allWindowsMatch
+            self.markMatch = markMatch
             self.tilingMatch = tilingMatch
         }
     }
@@ -104,6 +107,7 @@ enum TapRouting {
         case openScoped(trigger: ScopedTrigger, backwards: Bool)
         case activate(bundleID: String)
         case allWindows(AllWindowsAction)
+        case mark(WindowMarkAction)
         case tile(WindowArrangement)
         /// A tiling chord pressed while Cmd-Tab itself is frontmost. Deliberately *not* `.consume`:
         /// the settings window's shortcut recorder has to be able to see it. Carried as its own case
@@ -114,7 +118,7 @@ enum TapRouting {
         var swallows: Bool {
             switch self {
             case .pass, .tilingInert: return false
-            case .consume, .open, .openSameApp, .openScoped, .activate, .allWindows, .tile:
+            case .consume, .open, .openSameApp, .openScoped, .activate, .allWindows, .mark, .tile:
                 return true
             }
         }
@@ -171,6 +175,9 @@ enum TapRouting {
         }
         if let action = bindings.allWindowsMatch(event.keyCode, event.flags) {
             return acts ? .allWindows(action) : .consume
+        }
+        if let action = bindings.markMatch(event.keyCode, event.flags) {
+            return acts ? .mark(action) : .consume
         }
         if let arrangement = bindings.tilingMatch(event.keyCode, event.flags) {
             return acts ? .tile(arrangement) : .consume

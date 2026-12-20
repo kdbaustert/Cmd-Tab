@@ -28,6 +28,7 @@ struct ShortcutEntry: Identifiable {
         case scopedTrigger
         case directActivation
         case allWindows
+        case windowMark
         case tiling
         /// Matched in a separate namespace entirely — with the trigger held, against the *extra*
         /// modifiers — so these can never collide with anything above them, only with each other.
@@ -57,6 +58,7 @@ struct ShortcutEntry: Identifiable {
             case .scopedTrigger: return "Scoped shortcut"
             case .directActivation: return "Direct activation"
             case .allWindows: return "All windows"
+            case .windowMark: return "Window mark"
             case .tiling: return "Window tiling"
             case .inSwitcherAction: return "Window action"
             case .mouseGesture: return "Mouse gesture"
@@ -70,7 +72,7 @@ struct ShortcutEntry: Identifiable {
             case .switcherTrigger, .appWindowCycle, .scopedTrigger, .inSwitcherAction:
                 return "Shortcuts"
             case .directActivation: return "Apps"
-            case .allWindows, .tiling, .mouseGesture: return "Windows"
+            case .allWindows, .windowMark, .tiling, .mouseGesture: return "Windows"
             }
         }
 
@@ -89,6 +91,7 @@ struct ShortcutEntry: Identifiable {
             case .inSwitcherAction: return SettingsAnchor.windowActions
             case .directActivation: return SettingsAnchor.directActivation
             case .allWindows: return SettingsAnchor.allWindows
+            case .windowMark: return SettingsAnchor.windowMarks
             case .tiling: return SettingsAnchor.tiling
             case .mouseGesture: return SettingsAnchor.mouseDrag
             }
@@ -121,8 +124,8 @@ struct ShortcutEntry: Identifiable {
         var ignoresShift: Bool {
             switch self {
             case .switcherTrigger, .appWindowCycle, .scopedTrigger: return true
-            case .systemOwned, .directActivation, .allWindows, .tiling, .inSwitcherAction,
-                .mouseGesture:
+            case .systemOwned, .directActivation, .allWindows, .windowMark, .tiling,
+                .inSwitcherAction, .mouseGesture:
                 return false
             }
         }
@@ -259,6 +262,12 @@ enum ShortcutAudit {
             entry(.allWindows, "hideAll", "Hide all windows", globals.allWindows.hideAll, active: true))
         out.append(
             entry(.allWindows, "showAll", "Show all windows", globals.allWindows.showAll, active: true))
+        for action in WindowMarkAction.allCases {
+            out.append(
+                entry(
+                    .windowMark, "mark.\(action.key)", action.title,
+                    globals.markShortcuts.bindings[action], active: true))
+        }
 
         let tiling = WindowTilingStore.shared
         for arrangement in WindowArrangement.allCases {

@@ -73,6 +73,36 @@ final class GlobalShortcutsTests: XCTestCase {
         }
     }
 
+    // MARK: - Window marks
+
+    func testMarkChordsAreUnboundByDefault() {
+        XCTAssertNil(WindowMarkShortcuts().action(code: 18, flags: ctrlCmd))
+    }
+
+    func testMarkChordsDistinguishSaveFromJumpAndOneSlotFromAnother() {
+        let shortcuts = WindowMarkShortcuts(bindings: [
+            .save(1): hotkey(18, ctrlCmd.union(.maskShift)),
+            .jump(1): hotkey(18, ctrlCmd),
+            .jump(2): hotkey(19, ctrlCmd),
+        ])
+        XCTAssertEqual(shortcuts.action(code: 18, flags: ctrlCmd.union(.maskShift)), .save(1))
+        XCTAssertEqual(shortcuts.action(code: 18, flags: ctrlCmd), .jump(1))
+        XCTAssertEqual(shortcuts.action(code: 19, flags: ctrlCmd), .jump(2))
+        XCTAssertNil(shortcuts.action(code: 19, flags: ctrlCmd.union(.maskAlternate)))
+    }
+
+    /// A hand-edited config can hold a bare key, which would take that key away from every app.
+    func testAMarkChordWithNoModifierNeverMatches() {
+        let shortcuts = WindowMarkShortcuts(bindings: [.jump(1): hotkey(18, [])])
+        XCTAssertNil(shortcuts.action(code: 18, flags: []))
+    }
+
+    func testMarkKeysAreUnique() {
+        let keys = WindowMarkAction.allCases.map(\.key)
+        XCTAssertEqual(keys.count, 8)
+        XCTAssertEqual(Set(keys).count, keys.count)
+    }
+
     // MARK: - Scoped triggers
 
     func testScopedTriggerMatchesAndCarriesItsHeldModifiers() {

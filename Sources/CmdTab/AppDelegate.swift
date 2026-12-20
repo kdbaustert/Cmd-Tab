@@ -241,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applyGlobalActions(_ store: GlobalActionsStore) {
         controller.activations = store.activations
         controller.allWindows = store.allWindows
+        controller.markShortcuts = store.markShortcuts
     }
 
     /// The in-switcher window actions. `actionsEnabled` is set before the bindings, so the shadow

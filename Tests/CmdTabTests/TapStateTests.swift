@@ -98,6 +98,7 @@ final class TapStateTests: XCTestCase {
                     ])
                 }
             ),
+            ("markShortcuts", { $0.markShortcuts.bindings[.jump(1)] = .commandTab }),
             ("actionsEnabled", { $0.actionsEnabled = true }),
             ("isAppActive", { $0.isAppActive = true }),
             ("isRecordingShortcut", { $0.isRecordingShortcut = true }),

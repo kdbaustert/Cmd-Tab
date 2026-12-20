@@ -68,7 +68,7 @@ enum AllWindowsAction {
     case show
 }
 
-/// Everything the two sections above persist.
+/// Everything the two sections above persist, and the window-mark chords.
 @MainActor
 final class GlobalActionsStore: ObservableObject {
     static let shared = GlobalActionsStore()
@@ -77,12 +77,14 @@ final class GlobalActionsStore: ObservableObject {
         static let directActivation = "directActivationShortcuts"
         static let hideAll = "hideAllWindowsShortcut"
         static let showAll = "showAllWindowsShortcut"
+        static let windowMarks = "windowMarkShortcuts"
     }
 
-    static let defaultsKeys = [Key.directActivation, Key.hideAll, Key.showAll]
+    static let defaultsKeys = [Key.directActivation, Key.hideAll, Key.showAll, Key.windowMarks]
 
     @Published private(set) var activations = DirectActivations()
     @Published private(set) var allWindows = AllWindowsShortcuts()
+    @Published private(set) var markShortcuts = WindowMarkShortcuts()
 
     /// The arrangement currently armed for recording. One monitor, one owner — see
     /// `WindowTilingStore.beginRecording` for why these do not live in the views.
@@ -140,9 +142,16 @@ final class GlobalActionsStore: ObservableObject {
         persist()
     }
 
+    // MARK: Window marks
+
+    func setHotkey(_ hotkey: Hotkey?, for action: WindowMarkAction) {
+        markShortcuts.bindings[action] = hotkey
+        persist()
+    }
+
     // MARK: Recording
 
-    /// `id` is the bundle identifier for a direct activation, or one of the two all-windows keys.
+    /// `id` is the bundle identifier for a direct activation, or the row's own name for the rest.
     func beginRecording(
         _ id: String, validate: @escaping (Hotkey) -> Bool, assign: @escaping (Hotkey?) -> Void
     ) {
@@ -227,12 +236,19 @@ final class GlobalActionsStore: ObservableObject {
         activations = loaded
         allWindows = AllWindowsShortcuts(
             hideAll: Self.readHotkey(Key.hideAll), showAll: Self.readHotkey(Key.showAll))
+        let marks = defaults.dictionary(forKey: Key.windowMarks) ?? [:]
+        markShortcuts = WindowMarkShortcuts(
+            bindings: WindowMarkAction.allCases.reduce(into: [:]) {
+                $0[$1] = Self.hotkey(from: marks[$1.key])
+            })
     }
 
     private static func readHotkey(_ key: String) -> Hotkey? {
-        guard let pair = UserDefaults.standard.array(forKey: key) as? [Int], pair.count == 2 else {
-            return nil
-        }
+        hotkey(from: UserDefaults.standard.array(forKey: key))
+    }
+
+    private static func hotkey(from stored: Any?) -> Hotkey? {
+        guard let pair = stored as? [Int], pair.count == 2 else { return nil }
         return Hotkey(keyCode: pair[0], modifierRaw: UInt64(bitPattern: Int64(pair[1])))
     }
 
@@ -245,6 +261,10 @@ final class GlobalActionsStore: ObservableObject {
             }, forKey: Key.directActivation)
         Self.write(allWindows.hideAll, to: Key.hideAll)
         Self.write(allWindows.showAll, to: Key.showAll)
+        defaults.set(
+            Dictionary(
+                uniqueKeysWithValues: markShortcuts.bindings.map { ($0.key, Self.pair($1)) }),
+            forKey: Key.windowMarks)
         onChange?()
     }
 
@@ -253,8 +273,11 @@ final class GlobalActionsStore: ObservableObject {
             UserDefaults.standard.removeObject(forKey: key)
             return
         }
-        UserDefaults.standard.set(
-            [hotkey.keyCode, Int(bitPattern: UInt(hotkey.modifierRaw))], forKey: key)
+        UserDefaults.standard.set(pair(hotkey), forKey: key)
+    }
+
+    private static func pair(_ hotkey: Hotkey) -> [Int] {
+        [hotkey.keyCode, Int(bitPattern: UInt(hotkey.modifierRaw))]
     }
 }
 

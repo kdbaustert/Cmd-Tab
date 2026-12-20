@@ -75,8 +75,8 @@ enum ShortcutsMenuModel {
             if entry.id == "hideAll" { return .allWindows(.hide) }
             if entry.id == "showAll" { return .allWindows(.show) }
             return nil
-        case .systemOwned, .switcherTrigger, .appWindowCycle, .scopedTrigger, .inSwitcherAction,
-            .mouseGesture:
+        case .systemOwned, .switcherTrigger, .appWindowCycle, .scopedTrigger, .windowMark,
+            .inSwitcherAction, .mouseGesture:
             return nil
         }
     }

@@ -180,7 +180,8 @@ Settings on the Overview itself, whichever tab was showing before.
 Clicking a tiling arrangement, a direct activation or hide/show-all performs it there and then —
 the same set `cmdtab://` exposes, drawn along the same line and for the same reason. An in-switcher
 window action or a mouse gesture is listed with its chord but greyed out, since those can close a
-window or end a process and belong behind a keyboard someone is sitting at. macOS's own shortcuts
+window or end a process and belong behind a keyboard someone is sitting at. Window marks are greyed
+out too. macOS's own shortcuts
 never appear as rows here — this submenu is "what have I bound", not "what is macOS holding" —
 though they still count toward the conflict line above. The chord itself is
 drawn as text rather than set as the item's real key equivalent: a key equivalent would ask macOS to
@@ -553,6 +554,8 @@ together here.
 | Restore previous size | Back to where the window was before you first tiled it — saved once per window, so it is not merely the previous tile. **Press it again and you go back to the tile you just undid**: restoring records the frame it is about to replace, so the chord toggles between the two rather than firing once and going quiet. One level of undo per window, which is what makes the second press unambiguous. It is the same *remember the frame before the change* mechanism every other arrangement uses, so it obeys the per-app **Never tile** rule like the rest of them, and `cmdtab://tile/restore` reaches it without a chord. | ⌃⌘Z |
 | Hide all windows | Hide every app to clear the screen to the desktop. | Unbound |
 | Show all windows | Bring back exactly what Hide all hid — apps you hid yourself stay hidden, since undoing a decision this feature never made would be wrong. | Unbound |
+| Save window as mark 1 … 4 | Remembers the focused window in that slot, with a short outline to show which one it took. Saving to a slot again replaces what was there. | Unbound |
+| Jump to mark 1 … 4 | Goes back to the window saved in that slot, whichever Desktop it is on. A mark lasts until its window closes or Cmd-Tab quits; jumping to an empty or dead mark beeps. | Unbound |
 
 Every binding is user-defined: click a shortcut and press a new combination, **⌫** clears it, **⎋**
 cancels. A cleared arrangement hands its chord back to whatever app wants it and stays cleared —
@@ -1395,6 +1398,7 @@ after that. Remove the identity in Keychain Access to undo it.
 | `LaunchArrangement.swift` | Snaps an app's first window to a chosen arrangement (and, first, a chosen display) as it opens |
 | `TitleRules.swift` | Per-window rules matched by regex against a window's title, unioned with the per-app ones |
 | `GlobalActions.swift` | Direct-activation and hide/show-all chords, and what they do |
+| `WindowMarks.swift` | The save and jump chords for window marks, and the windows they hold |
 | `SwitcherShortcuts.swift` | The window actions available while the switcher is open, and their extra-modifier bindings |
 | `ScopedTriggers.swift` | Extra triggers that open a narrowed window list |
 | `ConfigFile.swift` | The `~/.config` mirror: file watching, write-back, live apply |

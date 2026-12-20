@@ -456,6 +456,21 @@ struct DisplaysDesktopsSettings: View {
                 }
             }
 
+            SettingsSection(
+                title: "Window marks", anchor: SettingsAnchor.windowMarks,
+                footer: "A mark lasts until its window closes or Cmd-Tab qu"
+                    + "its. The window flashes when it is saved."
+            ) {
+                ForEach(WindowMarkAction.allCases, id: \.self) { action in
+                    SettingsRow(title: action.title, controlWidth: 168) {
+                        GlobalShortcutRecorder(
+                            id: "mark.\(action.key)",
+                            hotkey: globals.markShortcuts.bindings[action],
+                            assign: { globals.setHotkey($0, for: action) }, store: globals)
+                    }
+                }
+            }
+
             Text("Click a shortcut and press a new combination. ⌫ clears it, ⎋ cancels.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)

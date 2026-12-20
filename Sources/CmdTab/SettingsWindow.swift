@@ -111,6 +111,7 @@ enum SettingsAnchor {
     static let mouseDrag = "windows.mouseDrag"
     static let focusFollows = "windows.focusFollows"
     static let allWindows = "windows.allWindows"
+    static let windowMarks = "windows.windowMarks"
 
     static let session = "behavior.session"
     static let contents = "behavior.contents"
@@ -261,6 +262,9 @@ enum SettingsIndex {
         item("allWindows", .displaysDesktops, SettingsAnchor.allWindows, "All windows",
              "Hide all windows",
              ["hide all", "show all", "desktop", "clear screen", "show desktop", "unhide"]),
+        item("windowMarks", .displaysDesktops, SettingsAnchor.windowMarks, "Window marks",
+             "Jump back to a marked window",
+             ["mark", "bookmark", "slot", "save window", "jump", "harpoon", "number", "pin"]),
         item("directActivation", .apps, SettingsAnchor.directActivation, "Direct activation",
              "Jump straight to an app",
              ["direct", "activate", "jump", "hotkey", "per app", "shortcut", "focus app",

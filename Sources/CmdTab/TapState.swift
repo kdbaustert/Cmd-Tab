@@ -56,6 +56,7 @@ struct TapState: Equatable, Sendable {
     var scopedTriggers = ScopedTriggers()
     var activations = DirectActivations()
     var allWindows = AllWindowsShortcuts()
+    var markShortcuts = WindowMarkShortcuts()
     var tiling: WindowTilingBindings = .defaults
     var shortcuts: SwitcherShortcuts = .defaults
     var actionsEnabled = false
@@ -161,6 +162,7 @@ final class TapStateMirror: @unchecked Sendable {
         if published.scopedTriggers != live.scopedTriggers { fields.append("scopedTriggers") }
         if published.activations != live.activations { fields.append("activations") }
         if published.allWindows != live.allWindows { fields.append("allWindows") }
+        if published.markShortcuts != live.markShortcuts { fields.append("markShortcuts") }
         if published.tiling != live.tiling { fields.append("tiling") }
         if published.shortcuts != live.shortcuts { fields.append("shortcuts") }
         if published.actionsEnabled != live.actionsEnabled { fields.append("actionsEnabled") }

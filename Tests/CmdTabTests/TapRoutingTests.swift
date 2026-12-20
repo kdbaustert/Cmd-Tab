@@ -36,6 +36,7 @@ final class TapRoutingTests: XCTestCase {
             },
             activationMatch: { c, _ in c == code ? "com.example.App" : nil },
             allWindowsMatch: { c, _ in c == code ? .hide : nil },
+            markMatch: { c, _ in c == code ? .jump(1) : nil },
             tilingMatch: { c, _ in c == code ? .leftHalf : nil })
     }
 
@@ -70,7 +71,7 @@ final class TapRoutingTests: XCTestCase {
                 backwards: false))
     }
 
-    func testDirectActivationBeatsHideAllWhichBeatsTiling() {
+    func testDirectActivationBeatsHideAllWhichBeatsMarksWhichBeatTiling() {
         var bindings = allClaiming(tab, cmd)
         bindings.openerMatches = { _, _ in false }
         bindings.sameAppMatches = { _, _ in false }
@@ -85,6 +86,11 @@ final class TapRoutingTests: XCTestCase {
             .allWindows(.hide))
 
         bindings.allWindowsMatch = { _, _ in nil }
+        XCTAssertEqual(
+            TapRouting.idle(down(tab, cmd), bindings: bindings, isAppActive: false),
+            .mark(.jump(1)))
+
+        bindings.markMatch = { _, _ in nil }
         XCTAssertEqual(
             TapRouting.idle(down(tab, cmd), bindings: bindings, isAppActive: false),
             .tile(.leftHalf))
@@ -235,7 +241,7 @@ final class TapRoutingTests: XCTestCase {
                     id: "t", hotkey: Hotkey(keyCode: 46, modifierRaw: cmd.rawValue),
                     scope: .minimized),
                 backwards: false),
-            .activate(bundleID: "x"), .allWindows(.show), .tile(.maximize),
+            .activate(bundleID: "x"), .allWindows(.show), .mark(.save(1)), .tile(.maximize),
         ]
         for decision in claimed {
             XCTAssertTrue(decision.swallows, "\(decision) claims the event and must swallow it")
