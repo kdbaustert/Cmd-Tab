@@ -1,11 +1,11 @@
 import AppKit
 import ApplicationServices
 
-/// Finds the tabs of a browser or terminal's frontmost window through Accessibility, for the
+/// Finds the tabs of a browser or terminal's windows through Accessibility, for the
 /// `.tabs` scoped-trigger session.
 ///
 /// There is no `AXTab` role and no app tells us it has tabs at all, so this is a search rather than
-/// a read: walk the frontmost window, depth-bounded, for the first `AXTabGroup` whose descendants
+/// a read: walk each window, depth-bounded, for the first `AXTabGroup` whose descendants
 /// include at least two `AXRadioButton`s, and treat those as the tabs. One algorithm rather than a
 /// per-app table, because the shape is the same everywhere it has been measured, only the depth to
 /// it differs:
@@ -151,12 +151,12 @@ enum TabEnumeration {
         var axValue: Int? { AX.copyInt(element, kAXValueAttribute) }
     }
 
-    /// The tabs of one app's frontmost window, active tab first — cheaper for a caller that only
+    /// The tabs of one window, active tab first — cheaper for a caller that only
     /// wants to show it ahead of its siblings than tagging every tile and sorting downstream. Empty
     /// when the walk runs past `deadline`; see `findTabs`. No deadline by default, for a caller
     /// with no session to keep waiting — the opt-in harness test.
     static func tabs(
-        pid: pid_t, frontWindow window: AXUIElement, deadline: DispatchTime = .distantFuture
+        pid: pid_t, window: AXUIElement, deadline: DispatchTime = .distantFuture
     ) -> [TabRef] {
         guard
             let radios = findTabs(
@@ -170,8 +170,12 @@ enum TabEnumeration {
         return refs.sorted { $0.isActive && !$1.isActive }
     }
 
-    /// Every tab of every given app's frontmost window, gathered within `deadline` — see
-    /// `enumerationBudget`. An app that reports no windows (Ghostty while backgrounded) is skipped
+    /// Every tab of every given app's windows, gathered within `deadline` — see
+    /// `enumerationBudget`. Apps stay in the order given, each with its front window's tabs first.
+    ///
+    /// Two passes: the front window of every app, then the other windows with the time left over.
+    /// In one pass, a browser with ten windows would take the time of the apps after it.
+    /// An app that reports no windows (Ghostty while backgrounded) is skipped
     /// silently rather than logged, since "not running a window right now" is routine for it, not a
     /// failure. An app the deadline catches mid-walk contributes nothing this pass — the walk stops
     /// at the node it had reached, see `findTabs` — and its tiles come back on the next tabs-scoped
@@ -186,18 +190,34 @@ enum TabEnumeration {
     /// Accessibility IPC throughout, so this belongs on the caller's background queue — same
     /// constraint as everything else in `AX`.
     static func enumerate(pids: [pid_t], deadline: DispatchTime) -> [TabRef] {
-        var all: [TabRef] = []
+        var fronts: [pid_t: AXUIElement] = [:]
+        var found: [pid_t: [TabRef]] = [:]
+        forEachSlice(of: pids, deadline: deadline) { pid, own in
+            guard
+                let window = frontWindow(
+                    ofApplication: pid, isExpired: { DispatchTime.now() >= own })
+            else { return }
+            fronts[pid] = window
+            found[pid] = tabs(pid: pid, window: window, deadline: own)
+        }
+        forEachSlice(of: pids.filter { fronts[$0] != nil }, deadline: deadline) { pid, own in
+            for window in AX.windows(of: AX.application(pid)) where window != fronts[pid] {
+                guard DispatchTime.now() < own else { return }
+                guard AX.isSwitchableWindow(window) else { continue }
+                found[pid, default: []] += tabs(pid: pid, window: window, deadline: own)
+            }
+        }
+        return pids.flatMap { found[$0] ?? [] }
+    }
+
+    private static func forEachSlice(
+        of pids: [pid_t], deadline: DispatchTime, _ body: (pid_t, DispatchTime) -> Void
+    ) {
         for (offset, pid) in pids.enumerated() {
             let now = DispatchTime.now()
-            guard now < deadline else { break }
-            let own = slice(now: now, deadline: deadline, appsLeft: pids.count - offset)
-            let isExpired = { DispatchTime.now() >= own }
-            guard let window = frontWindow(ofApplication: pid, isExpired: isExpired) else {
-                continue
-            }
-            all += tabs(pid: pid, frontWindow: window, deadline: own)
+            guard now < deadline else { return }
+            body(pid, slice(now: now, deadline: deadline, appsLeft: pids.count - offset))
         }
-        return all
     }
 
     /// The deadline for the next app: an even share of the time left, but never less than
@@ -228,7 +248,7 @@ enum TabEnumeration {
     /// messaging timeout cost three of them, three quarters of a second, however little of the
     /// budget was left. Checked between reads, the most one app can overrun its slice by is a
     /// single timeout. The same order and the same fallbacks as `AX.frontWindow`, so the window
-    /// searched is the one the rest of the app treats as front.
+    /// searched first is the one the rest of the app treats as front.
     private static func frontWindow(
         ofApplication pid: pid_t, isExpired: () -> Bool
     ) -> AXUIElement? {

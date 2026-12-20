@@ -681,7 +681,7 @@ final class AccessibilityHarnessTests: XCTestCase {
             throw XCTSkip("Safari is running but reports no window")
         }
         let tabs: [TabEnumeration.TabRef] = try waitFor("Safari's tabs") {
-            let found = TabEnumeration.tabs(pid: pid, frontWindow: window)
+            let found = TabEnumeration.tabs(pid: pid, window: window)
             return found.isEmpty ? nil : found
         }
         XCTAssertGreaterThanOrEqual(tabs.count, 1, "Safari should report at least its one open tab")

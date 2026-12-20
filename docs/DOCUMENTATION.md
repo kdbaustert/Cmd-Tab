@@ -466,7 +466,7 @@ running the XML through Jekyll and mangling it.
 ### Tab search
 
 The tabs scope above lists one tile per **tab**, not per window: every running regular app that
-exposes tabs through Accessibility contributes the tabs of its **frontmost window only**, picked
+exposes tabs through Accessibility contributes the tabs of **all its windows**, read
 from Accessibility rather than any per-app integration — there is no AppleScript, no browser
 extension, and nothing to install in the browser. Typing filters exactly the way it does everywhere
 else in the switcher, against the tab's own title and the owning app's name, so "saf" narrows to
@@ -474,7 +474,7 @@ Safari's tabs the same way it would narrow to Safari itself in the app list. Pic
 activates the app, raises that tab's window, and presses the tab — no fallback if the press fails;
 the window is still raised.
 
-Finding "the tabs" has no API to ask for directly, so this is a search: walk the frontmost window,
+Finding "the tabs" has no API to ask for directly, so this is a search: walk each window,
 at most 12 levels deep, for the first `AXTabGroup` with two or more `AXRadioButton` descendants, and
 treat those as the tabs. One search rather than a table of per-app rules, because every tab strip
 measured — Safari, Chrome-family browsers, Ghostty — turns out to have that shape, just at
@@ -482,9 +482,10 @@ different depths. The walk only ever happens when a tabs-scoped trigger opens th
 the switcher's ordinary background refresh, and it is capped at roughly 150ms across every app so
 one slow responder cannot hold the panel up — whatever was found by then is what shows.
 
-Only the **frontmost** window of each app is searched, not every window it has open: a browser with
-several windows shows the tabs of the one you were last in, the same "which window" question every
-other part of the switcher answers by picking the front one rather than asking you to choose.
+The front window of every app is searched first, then the other windows with whatever is left of the
+150ms, so a browser with many windows cannot take the time of the apps after it. Minimized windows
+count, and picking one of their tabs brings the window back. Windows on another Desktop are only
+searched when the app reports them: Ghostty, for one, reports no windows from another Desktop.
 
 See *Known limitations* for the two apps this does not reach.
 

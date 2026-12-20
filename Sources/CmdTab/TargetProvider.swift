@@ -671,8 +671,8 @@ final class TargetProvider {
         }
     }
 
-    /// One tile per tab of the frontmost window of every switchable app that has one, for the
-    /// `.tabs` scoped trigger. Active tab first within each app, apps in most-recently-used order.
+    /// One tile per tab of every switchable app's windows, for the `.tabs` scoped trigger. Active
+    /// tab first within each window, apps in most-recently-used order.
     ///
     /// MRU rather than `switchableApps()`'s own order, which is launch order, and the difference is
     /// the budget: `TabEnumeration.enumerate` walks the apps in the order given and stops when the
@@ -681,8 +681,7 @@ final class TargetProvider {
     /// alone. In MRU order the apps the user was just in are walked first.
     ///
     /// Uncached and gathered only on demand, like `allWindowTargets`: the walk is
-    /// `TabEnumeration.enumerate`, one Accessibility round trip per app plus a depth-bounded search
-    /// inside each, and almost no session ever opens this scope. `TabEnumeration.enumerationBudget`
+    /// `TabEnumeration.enumerate`, a depth-bounded search inside each window, and almost no session ever opens this scope. `TabEnumeration.enumerationBudget`
     /// bounds the walk itself; hopping off the caller's turn first keeps the (cheap, main-thread)
     /// app enumeration off the event-tap callback the same way the other scoped fetches do.
     func tabTargets(then handler: @escaping @Sendable ([SwitchTarget]) -> Void) {
