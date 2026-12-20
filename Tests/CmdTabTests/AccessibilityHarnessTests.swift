@@ -75,6 +75,8 @@ final class AccessibilityHarnessTests: XCTestCase {
             contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window.title = title
+        // The window server reports a smaller frame for as long as the opening animation runs.
+        window.animationBehavior = .none
         window.setFrame(frame, display: true)
         window.orderFrontRegardless()
         opened.append(window)
@@ -575,6 +577,85 @@ final class AccessibilityHarnessTests: XCTestCase {
         let mine = listed.filter { $0.pid == ProcessInfo.processInfo.processIdentifier }
         XCTAssertGreaterThanOrEqual(
             mine.count, 3, "the window server should list the three windows just opened")
+    }
+
+    // MARK: - Resizing neighbours
+
+    /// Two windows side by side, 8 points apart.
+    private func openNeighbors() throws -> (left: AXUIElement, right: AXUIElement) {
+        (
+            try openWindow(at: NSRect(x: 331, y: 260, width: 400, height: 300), title: "Left"),
+            try openWindow(at: NSRect(x: 739, y: 260, width: 400, height: 300), title: "Right")
+        )
+    }
+
+    private func makeNeighborResize() -> NeighborResize {
+        let resize = NeighborResize()
+        resize.followsOwnResizes = true
+        resize.isEnabled = true
+        return resize
+    }
+
+    private func widened(_ frame: CGRect, by amount: CGFloat) -> CGRect {
+        CGRect(x: frame.minX, y: frame.minY, width: frame.width + amount, height: frame.height)
+    }
+
+    private func waitForWidth(
+        _ width: CGFloat, of window: AXUIElement, whileWaiting: () -> Void = {}
+    ) throws {
+        _ = try waitFor("a width of \(width)") {
+            whileWaiting()
+            return AX.frame(window).flatMap { abs($0.width - width) <= tolerance ? $0 : nil }
+        }
+    }
+
+    func testAResizeChordTakesTheNeighborAlong() throws {
+        let (left, right) = try openNeighbors()
+        let leftStart = try XCTUnwrap(AX.frame(left))
+        let rightStart = try XCTUnwrap(AX.frame(right))
+        let resize = makeNeighborResize()
+        defer { resize.isEnabled = false }
+        let pid = ProcessInfo.processInfo.processIdentifier
+
+        // Twice, as a held key does: the second press has to carry on from the first.
+        for step in 1...2 {
+            let moveNeighbors = try XCTUnwrap(resize.shortcutWillResize(.right, pid: pid))
+            AX.setFrame(left, widened(leftStart, by: CGFloat(step) * 60), sizing: true)
+            moveNeighbors()
+        }
+        try waitForWidth(rightStart.width - 120, of: right)
+        XCTAssertEqual(
+            try XCTUnwrap(AX.frame(right)).maxX, rightStart.maxX, accuracy: tolerance,
+            "the far edge stays put")
+
+        resize.followsOwnResizes = false
+        XCTAssertNil(resize.shortcutWillResize(.right, pid: pid))
+    }
+
+    func testAModifierDragThatSnapsPutsTheNeighborBack() throws {
+        let (left, right) = try openNeighbors()
+        let leftStart = try XCTUnwrap(AX.frame(left))
+        let rightStart = try XCTUnwrap(AX.frame(right))
+        let resize = makeNeighborResize()
+        defer { resize.isEnabled = false }
+
+        resize.modifierDrag(
+            .began(
+                pid: ProcessInfo.processInfo.processIdentifier,
+                windows: NeighborResize.onScreenWindows()))
+        AX.setFrame(left, widened(leftStart, by: 80), sizing: true)
+        // The window server learns the new size a moment after the write, so a lone pass can miss
+        // it. A drag keeps sending these.
+        try waitForWidth(rightStart.width - 80, of: right) { resize.modifierDrag(.resized) }
+
+        // Both sides move, as when the drag ends in a snap corner.
+        let snapped = CGRect(
+            x: leftStart.minX - 90, y: leftStart.minY, width: leftStart.width + 40,
+            height: leftStart.height)
+        AX.setFrame(left, snapped, sizing: true)
+        resize.modifierDrag(.ended)
+        try waitForWidth(rightStart.width, of: right)
+        assertFrame(AX.frame(right), rightStart)
     }
 
     // MARK: - Tab enumeration

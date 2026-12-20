@@ -123,6 +123,16 @@ struct TilingSettings: View {
         Binding(get: { store.dragSnapBottomThirds }, set: { store.dragSnapBottomThirds = $0 })
     }
 
+    private var resizesNeighbors: Binding<Bool> {
+        Binding(get: { store.resizesNeighbors }, set: { store.resizesNeighbors = $0 })
+    }
+
+    private var neighborsFollowOwnResizes: Binding<Bool> {
+        Binding(
+            get: { store.neighborsFollowOwnResizes },
+            set: { store.neighborsFollowOwnResizes = $0 })
+    }
+
     private var gap: Binding<Double> {
         Binding(get: { Double(store.gap) }, set: { store.gap = CGFloat($0) })
     }
@@ -180,6 +190,18 @@ struct TilingSettings: View {
                         + "by where along it you let go, instead of the bottom half. The bottom "
                         + "corners still take the bottom quarters.",
                     isOn: dragSnapBottomThirds)
+                SettingsToggle(
+                    title: "Resize neighbours together",
+                    subtitle: "Drag the edge between two windows that sit side by side, or one "
+                        + "above the other, and both of them resize.",
+                    isOn: resizesNeighbors)
+                SettingsToggle(
+                    title: "Neighbours follow every resize",
+                    subtitle: "The grow and shrink shortcuts and the modifier-drag resize move "
+                        + "the neighbours too. Needs Resize neighbours together.",
+                    isOn: neighborsFollowOwnResizes
+                )
+                .disabled(!store.resizesNeighbors)
                 SettingsSlider(
                     title: "Gap",
                     subtitle: "Space left around a tiled window: the full gap against a screen "

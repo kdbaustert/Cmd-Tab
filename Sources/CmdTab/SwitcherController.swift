@@ -227,6 +227,18 @@ final class SwitcherController {
             let edges = DragSnap.EdgeOptions(
                 topHalf: tiling.dragSnapTopHalf, bottomThirds: tiling.dragSnapBottomThirds)
             dragSnap.edgeOptions = edges
+            neighborResize.gap = tiling.gap
+            neighborResize.isEnabled = tiling.resizesNeighbors
+            neighborResize.followsOwnResizes = tiling.neighborsFollowOwnResizes
+            if tiling.resizesNeighbors, tiling.neighborsFollowOwnResizes {
+                mouseWindowDrag.onResize = { [weak self] event in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self?.neighborResize.modifierDrag(event) }
+                    }
+                }
+            } else {
+                mouseWindowDrag.onResize = nil
+            }
             mouseWindowDrag.edgeOptions = edges
             targetHighlight.gap = tiling.gap
             launchArrangements.gap = tiling.gap
@@ -237,6 +249,7 @@ final class SwitcherController {
         }
     }
     private let dragSnap = DragSnap()
+    private let neighborResize = NeighborResize()
     /// Remembers the window layout per set of displays, and puts it back when one returns.
     private let displayLayouts = DisplayLayouts()
     /// Puts an app macOS has assigned to a Desktop back on it after the displays change.
@@ -326,6 +339,7 @@ final class SwitcherController {
             guard appRules != oldValue else { return }
             provider.appRules = appRules
             dragSnap.appRules = appRules
+            neighborResize.appRules = appRules
             mouseWindowDrag.appRules = appRules
             targetHighlight.appRules = appRules
             launchArrangements.appRules = appRules
@@ -348,6 +362,7 @@ final class SwitcherController {
             preview.titleRules = titleRules
             quickPreview.titleRules = titleRules
             dragSnap.titleRules = titleRules
+            neighborResize.titleRules = titleRules
             mouseWindowDrag.titleRules = titleRules
             targetHighlight.titleRules = titleRules
             launchArrangements.titleRules = titleRules
@@ -1142,9 +1157,13 @@ final class SwitcherController {
             }
             Log.tap.notice(
                 "tiling: applying to pid \(pid, privacy: .public), gap \(Int(gap), privacy: .public)")
+            let moveNeighbors = arrangement.edgeStep.flatMap {
+                neighborResize.shortcutWillResize($0.edge, pid: pid)
+            }
             WindowTiler.apply(
                 arrangement, pid: pid, areas: WindowTiler.visibleAreas(),
-                cycleWidths: cycleWidths, gap: gap, warpsPointer: warpsPointer, titleRules: titleRules)
+                cycleWidths: cycleWidths, gap: gap, warpsPointer: warpsPointer,
+                titleRules: titleRules, completion: moveNeighbors)
         }
     }
 

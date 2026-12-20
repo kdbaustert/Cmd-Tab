@@ -217,6 +217,7 @@ enum SettingsIndex {
               "fullscreen", "center", "centre", "arrange", "window management", "restore",
               "left half", "right half", "cycle widths", "thirds", "two thirds", "top third",
               "bottom third", "larger", "smaller", "bigger", "grow", "shrink", "resize", "nudge",
+              "neighbours", "neighbors", "side by side",
               "move window", "increment", "swap", "exchange", "display", "monitor",
               "screen", "gap", "gaps", "padding", "margin", "spacing", "inset", "border",
               "fourth", "fourths", "sixth", "sixths", "ninth", "ninths", "grid",

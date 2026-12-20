@@ -441,6 +441,21 @@ final class MouseWindowDrag: @unchecked Sendable {
     }
     private var storedOnClaimChord: (@Sendable () -> Void)?
 
+    /// How far a resize has got, with the windows that were on screen before it changed anything.
+    enum ResizeEvent: Sendable {
+        case began(pid: pid_t, windows: [SharedEdge.Window])
+        case resized
+        case ended
+    }
+
+    /// Told about each resize, in order and from `queue`. nil skips the window list a resize would
+    /// otherwise read as it starts.
+    var onResize: (@Sendable (ResizeEvent) -> Void)? {
+        get { lock.withLock { storedOnResize } }
+        set { lock.withLock { storedOnResize = newValue } }
+    }
+    private var storedOnResize: (@Sendable (ResizeEvent) -> Void)?
+
     // The installation, all four fields under `lock` like everything else here.
     //
     // They were not, and the type's own claim — "everything mutable below is private and taken
@@ -907,6 +922,9 @@ final class MouseWindowDrag: @unchecked Sendable {
             }
             // `draggedWindow` is unlocked on the strength of every touch being on `queue`.
             dispatchPrecondition(condition: .onQueue(self.queue))
+            // Read before the session exists, and so before the first frame is written.
+            let onResize = action == .resize ? self.onResize : nil
+            let windows = onResize.map { _ in NeighborResize.onScreenWindows() }
             let current: Bool = self.lock.withLock {
                 guard self.isArmed, self.generation == press else { return false }
                 self.session = Session(
@@ -920,6 +938,7 @@ final class MouseWindowDrag: @unchecked Sendable {
             // Set after the session rather than before it, and still safely: any frame the tap
             // posts against that session is enqueued behind this block, which is still running.
             Self.draggedWindow = element
+            if let windows { onResize?(.began(pid: target.pid, windows: windows)) }
             Log.general.notice(
                 "mouse drag: resolved window for pid \(target.pid, privacy: .public)")
         }
@@ -972,6 +991,7 @@ final class MouseWindowDrag: @unchecked Sendable {
                     {
                         AX.setPosition(window, origin)
                     }
+                    if corner != nil { self.onResize?(.resized) }
                 }
                 let next: CGRect? = self.lock.withLock {
                     if let pending = self.pending {
@@ -996,18 +1016,22 @@ final class MouseWindowDrag: @unchecked Sendable {
     /// Ends the gesture in flight — or, given the `press` it was started for, only if that press is
     /// still the current one, so a resolve that fails late cannot end the gesture that replaced it.
     private func end(press: UInt64? = nil) {
-        let outcome: (ended: Bool, hadZone: Bool) = lock.withLock {
-            if let press, press != generation { return (false, false) }
+        let outcome: (ended: Bool, hadZone: Bool, resized: Bool) = lock.withLock {
+            if let press, press != generation { return (false, false, false) }
             let had = zone != nil
+            let resized = session?.action == .resize
             isArmed = false
             session = nil
             zone = nil
             zoneArea = nil
-            return (true, had)
+            return (true, had, resized)
         }
         guard outcome.ended else { return }
         if outcome.hadZone { Task { @MainActor in SnapPreview.shared.hide() } }
-        queue.async { Self.draggedWindow = nil }
+        queue.async { [weak self] in
+            Self.draggedWindow = nil
+            if outcome.resized { self?.onResize?(.ended) }
+        }
     }
 
     /// Snapshots the displays in both coordinate spaces. Main-thread work, by `NSScreen`'s rules.

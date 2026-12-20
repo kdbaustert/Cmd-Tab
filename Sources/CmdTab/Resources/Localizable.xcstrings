@@ -9469,6 +9469,74 @@
           }
         }
       }
+    },
+    "Resize neighbours together": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize neighbours together"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redimensionner les fenêtres voisines ensemble"
+          }
+        }
+      }
+    },
+    "Drag the edge between two windows that sit side by side, or one above the other, and both of them resize.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the edge between two windows that sit side by side, or one above the other, and both of them resize."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser le bord entre deux fenêtres placées côte à côte, ou l'une au-dessus de l'autre, et les deux changent de taille."
+          }
+        }
+      }
+    },
+    "Neighbours follow every resize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neighbours follow every resize"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les voisines suivent chaque redimensionnement"
+          }
+        }
+      }
+    },
+    "The grow and shrink shortcuts and the modifier-drag resize move the neighbours too. Needs Resize neighbours together.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The grow and shrink shortcuts and the modifier-drag resize move the neighbours too. Needs Resize neighbours together."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les raccourcis pour agrandir et rétrécir, et le redimensionnement avec touche de modification, déplacent aussi les voisines. Nécessite « Redimensionner les fenêtres voisines ensemble »."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

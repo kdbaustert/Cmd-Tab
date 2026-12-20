@@ -1033,6 +1033,11 @@ struct WindowTilingBindings: Equatable {
     /// Whether dragging to the bottom edge tiles a third of the screen's width rather than the
     /// bottom half. Off by default, so nobody's bottom-edge drop changes on an update.
     var dragSnapBottomThirds: Bool = false
+    /// Whether dragging the edge between two tiled windows resizes both. See `NeighborResize`.
+    var resizesNeighbors: Bool = false
+    /// Whether that covers this app's own resizes too: the grow and shrink chords and the
+    /// modifier-drag. Does nothing while `resizesNeighbors` is off.
+    var neighborsFollowOwnResizes: Bool = false
     /// Whether the two Desktop moves fire. Off by default, and the only *move* with a switch in
     /// front of it.
     ///
@@ -1252,6 +1257,8 @@ final class WindowTilingStore: ObservableObject {
         static let dragSnap = "windowTilingDragSnap"
         static let dragSnapTopHalf = "windowTilingDragSnapTopHalf"
         static let dragSnapBottomThirds = "windowTilingDragSnapBottomThirds"
+        static let resizeNeighbors = "windowTilingResizeNeighbors"
+        static let neighborsFollowOwnResizes = "windowTilingNeighborsFollowOwnResizes"
         static let desktopMoves = "windowTilingDesktopMoves"
         static let followsDesktopMove = "windowTilingFollowsDesktopMove"
         static let pointerFollowsDisplay = "windowTilingPointerFollowsDisplay"
@@ -1277,7 +1284,8 @@ final class WindowTilingStore: ObservableObject {
     /// Every key this store owns, for export/import/reset.
     static let defaultsKeys = [
         Key.enabled, Key.cycleWidths, Key.shortcuts, Key.dragSnap, Key.desktopMoves,
-        Key.dragSnapTopHalf, Key.dragSnapBottomThirds,
+        Key.dragSnapTopHalf, Key.dragSnapBottomThirds, Key.resizeNeighbors,
+        Key.neighborsFollowOwnResizes,
         Key.followsDesktopMove, Key.pointerFollowsDisplay,
         Key.gap, Key.gapTop, Key.gapBottom, Key.gapLeft, Key.gapRight,
         Key.outlineHex, Key.landingHex, Key.pointIndicator,
@@ -1469,6 +1477,24 @@ final class WindowTilingStore: ObservableObject {
         set {
             guard newValue != tiling.dragSnapBottomThirds else { return }
             tiling.dragSnapBottomThirds = newValue
+            persist()
+        }
+    }
+
+    var resizesNeighbors: Bool {
+        get { tiling.resizesNeighbors }
+        set {
+            guard newValue != tiling.resizesNeighbors else { return }
+            tiling.resizesNeighbors = newValue
+            persist()
+        }
+    }
+
+    var neighborsFollowOwnResizes: Bool {
+        get { tiling.neighborsFollowOwnResizes }
+        set {
+            guard newValue != tiling.neighborsFollowOwnResizes else { return }
+            tiling.neighborsFollowOwnResizes = newValue
             persist()
         }
     }
@@ -1709,6 +1735,8 @@ final class WindowTilingStore: ObservableObject {
         result.dragSnap = defaults.bool(forKey: Key.dragSnap)
         result.dragSnapTopHalf = defaults.bool(forKey: Key.dragSnapTopHalf)
         result.dragSnapBottomThirds = defaults.bool(forKey: Key.dragSnapBottomThirds)
+        result.resizesNeighbors = defaults.bool(forKey: Key.resizeNeighbors)
+        result.neighborsFollowOwnResizes = defaults.bool(forKey: Key.neighborsFollowOwnResizes)
         result.desktopMoves = defaults.bool(forKey: Key.desktopMoves)
         // Defaults to *true*, so absent has to be told from false — `bool(forKey:)` reports false
         // for both, which would silently ship the opposite of the documented default. Same shape as
@@ -1808,6 +1836,11 @@ final class WindowTilingStore: ObservableObject {
         Self.store(
             tiling.dragSnapBottomThirds, default: base.dragSnapBottomThirds,
             at: Key.dragSnapBottomThirds)
+        Self.store(
+            tiling.resizesNeighbors, default: base.resizesNeighbors, at: Key.resizeNeighbors)
+        Self.store(
+            tiling.neighborsFollowOwnResizes, default: base.neighborsFollowOwnResizes,
+            at: Key.neighborsFollowOwnResizes)
         Self.store(tiling.desktopMoves, default: base.desktopMoves, at: Key.desktopMoves)
         Self.store(
             tiling.followsDesktopMove, default: base.followsDesktopMove,
@@ -2040,7 +2073,7 @@ enum WindowTiler {
 
     /// The window server's answer for where a window is, by id — the fallback `Target.id` resolves
     /// through when no window of the app will own up to an id over Accessibility.
-    private static func serverBounds(of id: CGWindowID) -> CGRect? {
+    static func serverBounds(of id: CGWindowID) -> CGRect? {
         guard
             let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id)
                 as? [[String: Any]],
