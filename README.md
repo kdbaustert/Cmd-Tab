@@ -66,6 +66,7 @@ full documentation — building, every setting, how it works — is in
 - Drag the edge between two windows to resize both (off by default).
 - Save a window to one of four marks and jump back to it with a shortcut.
 - Hide every window to show the desktop, then bring them all back.
+- Bring the last minimized window back from the Dock with one shortcut.
 - Move focus by direction, or let focus follow the pointer.
 - Put windows back where they were when a set of monitors reconnects.
 - Launch arrangements that place an app's first window on a chosen display and position.

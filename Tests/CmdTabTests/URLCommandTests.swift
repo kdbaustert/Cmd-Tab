@@ -60,9 +60,11 @@ final class URLCommandTests: XCTestCase {
 
     // MARK: - All windows
 
-    func testHideAndShowAll() {
+    func testWindowsActions() {
         XCTAssertEqual(parse("cmdtab://windows/hideAll"), .allWindows(.hide))
         XCTAssertEqual(parse("cmdtab://windows/showAll"), .allWindows(.show))
+        XCTAssertEqual(
+            parse("cmdtab://windows/restoreMinimized"), .allWindows(.restoreMinimized))
         XCTAssertNil(parse("cmdtab://windows/somethingElse"))
     }
 

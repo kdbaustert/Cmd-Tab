@@ -1022,7 +1022,7 @@ final class SwitcherController {
         case .activate(let bundleID):
             GlobalActions.activate(bundleID: bundleID)
         case .allWindows(let action):
-            GlobalActions.perform(action)
+            performAllWindows(action)
         case .mark(let action):
             windowMarks.perform(action)
         case .tile(let arrangement):
@@ -1248,7 +1248,7 @@ final class SwitcherController {
         case .activate(let bundleID):
             GlobalActions.activate(bundleID: bundleID)
         case .allWindows(let action):
-            GlobalActions.perform(action)
+            performAllWindows(action)
         }
     }
 
@@ -2209,6 +2209,27 @@ final class SwitcherController {
         thumbnails.cancel()
         model.thumbnails = [:]
         laidOutList = nil
+    }
+
+    private func performAllWindows(_ action: AllWindowsAction) {
+        switch action {
+        case .hide: GlobalActions.hideAll()
+        case .show: GlobalActions.showAll()
+        case .restoreMinimized: restoreLastMinimized()
+        }
+    }
+
+    /// Takes the minimized window that had focus most recently. Nothing records when a window was
+    /// minimized, but it normally has focus when it is, so the two orders agree. A window sent to
+    /// the Dock from behind another by its yellow button is the exception.
+    private func restoreLastMinimized() {
+        provider.allWindowTargets(sortOrder: .recentlyUsed, groupWindowsByApp: false) {
+            [weak self] targets in
+            MainActor.assumeIsolated {
+                guard let window = targets.first(where: \.isMinimized) else { return }
+                self?.focus(window)
+            }
+        }
     }
 
     /// Brings a target forward, recording a window pick on the way.

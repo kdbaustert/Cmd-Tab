@@ -9605,6 +9605,74 @@
           }
         }
       }
+    },
+    "Restore last minimized window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore last minimized window"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer la dernière fenêtre réduite"
+          }
+        }
+      }
+    },
+    "Bring the window you minimized last back from the Dock. Press again for the one before it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring the window you minimized last back from the Dock. Press again for the one before it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ramène du Dock la dernière fenêtre réduite. Appuyez encore pour la précédente."
+          }
+        }
+      }
+    },
+    "Restore Last Minimized Window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Last Minimized Window"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer la dernière fenêtre réduite"
+          }
+        }
+      }
+    },
+    "Brings the window you minimized last back from the Dock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brings the window you minimized last back from the Dock."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ramène du Dock la dernière fenêtre réduite."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

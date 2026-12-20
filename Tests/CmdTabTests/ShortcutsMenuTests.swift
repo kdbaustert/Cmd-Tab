@@ -80,9 +80,10 @@ final class ShortcutsMenuTests: XCTestCase {
             entry(.directActivation, "activate.com.apple.Safari"),
             entry(.allWindows, "hideAll"),
             entry(.allWindows, "showAll"),
+            entry(.allWindows, "restoreMinimized"),
         ]
         let rows = ShortcutsMenuModel.groups(from: entries).flatMap(\.rows)
-        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(rows.count, 5)
         for row in rows {
             XCTAssertTrue(row.canPerform, "\(row.label) should be safe to perform")
         }
@@ -99,6 +100,9 @@ final class ShortcutsMenuTests: XCTestCase {
             ShortcutsMenuModel.command(for: entry(.allWindows, "hideAll")), .allWindows(.hide))
         XCTAssertEqual(
             ShortcutsMenuModel.command(for: entry(.allWindows, "showAll")), .allWindows(.show))
+        XCTAssertEqual(
+            ShortcutsMenuModel.command(for: entry(.allWindows, "restoreMinimized")),
+            .allWindows(.restoreMinimized))
     }
 
     func testUnrecognisedIDsProduceNoCommand() {

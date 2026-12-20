@@ -59,18 +59,14 @@ final class GlobalShortcutsTests: XCTestCase {
         XCTAssertNil(shortcuts.action(code: 1, flags: ctrlCmd))
     }
 
-    func testAllWindowsDistinguishesHideFromShow() {
-        var shortcuts = AllWindowsShortcuts()
-        shortcuts.hideAll = hotkey(1, ctrlCmd)
-        shortcuts.showAll = hotkey(2, ctrlCmd)
-        switch shortcuts.action(code: 1, flags: ctrlCmd) {
-        case .hide: break
-        default: XCTFail("expected hide")
-        }
-        switch shortcuts.action(code: 2, flags: ctrlCmd) {
-        case .show: break
-        default: XCTFail("expected show")
-        }
+    func testEachAllWindowsChordRunsItsOwnAction() {
+        let shortcuts = AllWindowsShortcuts(
+            hideAll: hotkey(1, ctrlCmd), showAll: hotkey(2, ctrlCmd),
+            restoreMinimized: hotkey(3, ctrlCmd))
+        XCTAssertEqual(shortcuts.action(code: 1, flags: ctrlCmd), .hide)
+        XCTAssertEqual(shortcuts.action(code: 2, flags: ctrlCmd), .show)
+        XCTAssertEqual(shortcuts.action(code: 3, flags: ctrlCmd), .restoreMinimized)
+        XCTAssertNil(shortcuts.action(code: 3, flags: .maskCommand))
     }
 
     // MARK: - Window marks

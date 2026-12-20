@@ -74,6 +74,7 @@ enum ShortcutsMenuModel {
         case .allWindows:
             if entry.id == "hideAll" { return .allWindows(.hide) }
             if entry.id == "showAll" { return .allWindows(.show) }
+            if entry.id == "restoreMinimized" { return .allWindows(.restoreMinimized) }
             return nil
         case .systemOwned, .switcherTrigger, .appWindowCycle, .scopedTrigger, .windowMark,
             .inSwitcherAction, .mouseGesture:

@@ -243,6 +243,19 @@ enum AllWindowsIntentAction: String, AppEnum {
     ]
 }
 
+/// `cmdtab://windows/restoreMinimized`.
+struct RestoreMinimizedWindowIntent: AppIntent {
+    static let title: LocalizedStringResource = "Restore Last Minimized Window"
+    static let description = IntentDescription(
+        "Brings the window you minimized last back from the Dock.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try IntentActions.run(.allWindows(.restoreMinimized))
+        return .result()
+    }
+}
+
 // MARK: - Focus filter
 
 /// Hides chosen apps from the switcher while a Focus is on. Added to a Focus in System Settings,

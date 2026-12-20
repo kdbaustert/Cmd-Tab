@@ -44,10 +44,11 @@ struct DirectActivations: Equatable {
     }
 }
 
-/// The two chords that hide or restore everything.
+/// The chords that hide or show everything, and the one that brings a window back from the Dock.
 struct AllWindowsShortcuts: Equatable {
     var hideAll: Hotkey?
     var showAll: Hotkey?
+    var restoreMinimized: Hotkey?
 
     func action(code: Int, flags: CGEventFlags) -> AllWindowsAction? {
         let held = flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
@@ -59,6 +60,7 @@ struct AllWindowsShortcuts: Equatable {
         }
         if matches(hideAll) { return .hide }
         if matches(showAll) { return .show }
+        if matches(restoreMinimized) { return .restoreMinimized }
         return nil
     }
 }
@@ -66,6 +68,7 @@ struct AllWindowsShortcuts: Equatable {
 enum AllWindowsAction {
     case hide
     case show
+    case restoreMinimized
 }
 
 /// Everything the two sections above persist, and the window-mark chords.
@@ -77,10 +80,13 @@ final class GlobalActionsStore: ObservableObject {
         static let directActivation = "directActivationShortcuts"
         static let hideAll = "hideAllWindowsShortcut"
         static let showAll = "showAllWindowsShortcut"
+        static let restoreMinimized = "restoreMinimizedWindowShortcut"
         static let windowMarks = "windowMarkShortcuts"
     }
 
-    static let defaultsKeys = [Key.directActivation, Key.hideAll, Key.showAll, Key.windowMarks]
+    static let defaultsKeys = [
+        Key.directActivation, Key.hideAll, Key.showAll, Key.restoreMinimized, Key.windowMarks,
+    ]
 
     @Published private(set) var activations = DirectActivations()
     @Published private(set) var allWindows = AllWindowsShortcuts()
@@ -139,6 +145,11 @@ final class GlobalActionsStore: ObservableObject {
 
     func setShowAll(_ hotkey: Hotkey?) {
         allWindows.showAll = hotkey
+        persist()
+    }
+
+    func setRestoreMinimized(_ hotkey: Hotkey?) {
+        allWindows.restoreMinimized = hotkey
         persist()
     }
 
@@ -235,7 +246,8 @@ final class GlobalActionsStore: ObservableObject {
         }
         activations = loaded
         allWindows = AllWindowsShortcuts(
-            hideAll: Self.readHotkey(Key.hideAll), showAll: Self.readHotkey(Key.showAll))
+            hideAll: Self.readHotkey(Key.hideAll), showAll: Self.readHotkey(Key.showAll),
+            restoreMinimized: Self.readHotkey(Key.restoreMinimized))
         let marks = defaults.dictionary(forKey: Key.windowMarks) ?? [:]
         markShortcuts = WindowMarkShortcuts(
             bindings: WindowMarkAction.allCases.reduce(into: [:]) {
@@ -261,6 +273,7 @@ final class GlobalActionsStore: ObservableObject {
             }, forKey: Key.directActivation)
         Self.write(allWindows.hideAll, to: Key.hideAll)
         Self.write(allWindows.showAll, to: Key.showAll)
+        Self.write(allWindows.restoreMinimized, to: Key.restoreMinimized)
         defaults.set(
             Dictionary(
                 uniqueKeysWithValues: markShortcuts.bindings.map { ($0.key, Self.pair($1)) }),
@@ -288,7 +301,7 @@ final class GlobalActionsStore: ObservableObject {
 /// The only caller is the event-tap callback, and `SwitcherController`'s invariant is explicit that
 /// NSWorkspace and LaunchServices belong behind a `DispatchQueue.main.async`: a tap that overruns
 /// the system's deadline is disabled outright, and while it is down *every* keystroke on the machine
-/// is dropped. `perform(.hide)` walks every running application and sends each one a `hide()`, and
+/// is dropped. `hideAll` walks every running application and sends each one a `hide()`, and
 /// `activate` can reach LaunchServices for an app that is not running — neither is anywhere near
 /// cheap enough for the callback. Deferring costs nothing: nothing here reports back, and the key is
 /// already swallowed by the time these run.
@@ -351,33 +364,34 @@ enum GlobalActions {
     /// undoing a decision this feature never made.
     @MainActor private static var hiddenByUs: Set<String> = []
 
-    static func perform(_ action: AllWindowsAction) {
+    static func hideAll() {
         DispatchQueue.main.async {
-            switch action {
-            case .hide:
-                // Added to, never replaced. A second press used to overwrite the record with what
-                // *it* hid — nothing at all when everything was already hidden, which sent the next
-                // "show all" to the unhide-everything fallback, and only the one app brought back
-                // in between when the user had unhidden it, which left every other app the first
-                // press hid still hidden after "show all". Both presses' apps are ours to restore.
-                for app in NSWorkspace.shared.runningApplications {
-                    guard app.activationPolicy == .regular, !app.isHidden, !app.isTerminated,
-                        let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier
-                    else { continue }
-                    if app.hide() { hiddenByUs.insert(id) }
-                }
-            case .show:
-                // Restore what we hid; if that list is empty — a fresh launch, say — fall back to
-                // unhiding everything, which is what someone pressing "show all" plainly means.
-                let targets = hiddenByUs
-                for app in NSWorkspace.shared.runningApplications {
-                    guard app.activationPolicy == .regular, app.isHidden,
-                        let id = app.bundleIdentifier
-                    else { continue }
-                    if targets.isEmpty || targets.contains(id) { app.unhide() }
-                }
-                hiddenByUs = []
+            // Added to, never replaced. A second press used to overwrite the record with what
+            // *it* hid — nothing at all when everything was already hidden, which sent the next
+            // "show all" to the unhide-everything fallback, and only the one app brought back
+            // in between when the user had unhidden it, which left every other app the first
+            // press hid still hidden after "show all". Both presses' apps are ours to restore.
+            for app in NSWorkspace.shared.runningApplications {
+                guard app.activationPolicy == .regular, !app.isHidden, !app.isTerminated,
+                    let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier
+                else { continue }
+                if app.hide() { hiddenByUs.insert(id) }
             }
+        }
+    }
+
+    static func showAll() {
+        DispatchQueue.main.async {
+            // Restore what we hid; if that list is empty — a fresh launch, say — fall back to
+            // unhiding everything, which is what someone pressing "show all" plainly means.
+            let targets = hiddenByUs
+            for app in NSWorkspace.shared.runningApplications {
+                guard app.activationPolicy == .regular, app.isHidden,
+                    let id = app.bundleIdentifier
+                else { continue }
+                if targets.isEmpty || targets.contains(id) { app.unhide() }
+            }
+            hiddenByUs = []
         }
     }
 }

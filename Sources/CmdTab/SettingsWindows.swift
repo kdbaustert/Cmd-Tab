@@ -476,6 +476,17 @@ struct DisplaysDesktopsSettings: View {
                         id: "allWindows.show", hotkey: globals.allWindows.showAll,
                         assign: globals.setShowAll, store: globals)
                 }
+                SettingsRow(
+                    title: "Restore last minimized window",
+                    subtitle: "Bring the window you minimized last back from the Dock. Press again "
+                        + "for the one before it.",
+                    controlWidth: 168
+                ) {
+                    GlobalShortcutRecorder(
+                        id: "allWindows.restoreMinimized",
+                        hotkey: globals.allWindows.restoreMinimized,
+                        assign: globals.setRestoreMinimized, store: globals)
+                }
             }
 
             SettingsSection(

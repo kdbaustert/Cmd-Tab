@@ -262,6 +262,10 @@ enum ShortcutAudit {
             entry(.allWindows, "hideAll", "Hide all windows", globals.allWindows.hideAll, active: true))
         out.append(
             entry(.allWindows, "showAll", "Show all windows", globals.allWindows.showAll, active: true))
+        out.append(
+            entry(
+                .allWindows, "restoreMinimized", "Restore last minimized window",
+                globals.allWindows.restoreMinimized, active: true))
         for action in WindowMarkAction.allCases {
             out.append(
                 entry(

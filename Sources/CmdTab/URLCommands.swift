@@ -57,6 +57,7 @@ enum URLCommand: Equatable {
             switch argument {
             case "hideAll": return .allWindows(.hide)
             case "showAll": return .allWindows(.show)
+            case "restoreMinimized": return .allWindows(.restoreMinimized)
             default: return nil
             }
         default:

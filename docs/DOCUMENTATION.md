@@ -556,6 +556,7 @@ together here.
 | Restore previous size | Back to where the window was before you first tiled it — saved once per window, so it is not merely the previous tile. **Press it again and you go back to the tile you just undid**: restoring records the frame it is about to replace, so the chord toggles between the two rather than firing once and going quiet. One level of undo per window, which is what makes the second press unambiguous. It is the same *remember the frame before the change* mechanism every other arrangement uses, so it obeys the per-app **Never tile** rule like the rest of them, and `cmdtab://tile/restore` reaches it without a chord. | ⌃⌘Z |
 | Hide all windows | Hide every app to clear the screen to the desktop. | Unbound |
 | Show all windows | Bring back exactly what Hide all hid — apps you hid yourself stay hidden, since undoing a decision this feature never made would be wrong. | Unbound |
+| Restore last minimized window | Bring the window you minimized last back from the Dock. Press again for the one before it. Goes by which minimized window had focus most recently, so a window you minimized from the background with its yellow button can come back later than you expect. | Unbound |
 | Save window as mark 1 … 4 | Remembers the focused window in that slot, with a short outline to show which one it took. Saving to a slot again replaces what was there. | Unbound |
 | Jump to mark 1 … 4 | Goes back to the window saved in that slot, whichever Desktop it is on. A mark lasts until its window closes or Cmd-Tab quits; jumping to an empty or dead mark beeps. | Unbound |
 
@@ -1099,7 +1100,7 @@ open 'cmdtab://tile/restore'           # and again to toggle back to the tile
 open 'cmdtab://tile/display2'          # by name, not by counting
 open 'cmdtab://tile/desktop3'          # the Desktop too (obeys the Desktop-moves switch)
 open 'cmdtab://activate/com.apple.Safari'
-open 'cmdtab://windows/hideAll'        # or showAll
+open 'cmdtab://windows/hideAll'        # or showAll, restoreMinimized
 ```
 
 Chords are the scarce resource here — almost every row on the window-management tabs apologises for taking a
@@ -1129,8 +1130,8 @@ better part of a second, and consent to that is not something a URL should route
 ### Shortcuts, Spotlight and Siri
 
 The same actions are native **App Intents**: *Tile the Focused Window* (every arrangement as a
-picker, not a typed string), *Activate an App* (by bundle identifier) and *Hide or Show All
-Windows* appear as steps in the Shortcuts editor, as Spotlight actions, and to Siri — no
+picker, not a typed string), *Activate an App* (by bundle identifier), *Hide or Show All
+Windows* and *Restore Last Minimized Window* appear as steps in the Shortcuts editor, as Spotlight actions, and to Siri — no
 hand-typed `open cmdtab://…` required. Each step calls the very function the URL parser calls
 (`IntentActions.perform` is pointed at `SwitcherController.perform` at launch), so a step, a URL
 and a chord cannot drift apart in what they do — and both deliberate boundaries hold: nothing that
