@@ -82,6 +82,10 @@ final class ConfigFile: ObservableObject {
     /// The file itself, the only thing that sees an edit written in place.
     private var fileWatcher: DispatchSourceFileSystemObject?
     private var writeWorkItem: DispatchWorkItem?
+    /// The debounced write that is on its way to disk on `writeQueue`, if there is one.
+    private var flight: Flight?
+    /// What was asked of the file while `flight` was in the air, done once it lands.
+    private var revisit: Revisit?
     private var defaultsObserver: NSObjectProtocol?
     /// A write `writeToDisk` held back because iCloud had not sent the file down yet, made once the
     /// file lands — see `readFromDisk`. `publishOwed` when the held write was to publish over it.
@@ -346,6 +350,9 @@ final class ConfigFile: ObservableObject {
     /// `adopting: false` publishes the live settings wherever the mirror lands, whatever
     /// `destinationWins` would say — see `reload`.
     private func transition(from before: State, adopting: Bool = true) {
+        // A write still in the air belongs to the file being left, and has to be recorded against
+        // it before `lastSynced` is cleared for the new one.
+        settle()
         guard isEnabled else {
             stopWatching()
             stopObservingSettingsChanges()
@@ -487,7 +494,7 @@ final class ConfigFile: ObservableObject {
         guard isEnabled else { return }
         writeWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.writeToDisk() }
+            MainActor.assumeIsolated { self?.writeInBackground() }
         }
         writeWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.writeDebounce, execute: work)
@@ -500,6 +507,8 @@ final class ConfigFile: ObservableObject {
     /// `UserDefaults` only. The next launch then read the file, which wins at launch, and put the
     /// old value back: the last thing changed before quitting was silently reverted.
     func flushPendingWrite() {
+        // The process is leaving, and a write still on `writeQueue` would be cut off with it.
+        settle()
         guard let work = writeWorkItem else { return }
         work.cancel()
         writeWorkItem = nil
@@ -512,6 +521,75 @@ final class ConfigFile: ObservableObject {
     ///   a mirror moving onto a leftover file (see `destinationWins` and `reload`). Everywhere else
     ///   the file on disk is checked first; see the body.
     private func writeToDisk(publishing: Bool = false) {
+        settle()
+        guard let data = prepareWrite(publishing: publishing) else { return }
+        write(data, to: Self.url)
+    }
+
+    /// The debounced write. Same as `writeToDisk`, except the bytes go out on `writeQueue`.
+    ///
+    /// The atomic write used to run here on the main thread, which also services the keyboard
+    /// tap. One turn marked "settings write" took 696ms with the file in iCloud Drive, and every
+    /// key press on the Mac waited behind it. Only this path is moved: it is the one that runs
+    /// while the user is doing something else. Reading and encoding stay on the main thread
+    /// because they touch the stores.
+    private func writeInBackground() {
+        guard flight == nil else {
+            revisit = .write
+            return
+        }
+        guard let data = prepareWrite(publishing: false) else { return }
+        let flight = Flight(data: data, url: Self.url)
+        self.flight = flight
+        Self.writeQueue.async {
+            let started = DispatchTime.now().uptimeNanoseconds
+            flight.failure = Self.store(flight.data, at: flight.url)
+            let ms = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+            if ms >= Self.slowWriteMs {
+                Log.general.notice("config file: write took \(ms, privacy: .public)ms")
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.resume(after: flight) }
+            }
+        }
+    }
+
+    /// Records the background write, then does what was asked for while it was in the air.
+    private func resume(after flight: Flight) {
+        // `settle` got here first and has dealt with it.
+        guard self.flight === flight else { return }
+        switch land(flight) {
+        case .write: writeInBackground()
+        case .read: readFromDisk()
+        case nil: break
+        }
+    }
+
+    /// Waits for the write in the air, for a caller that needs the file as it will be: a move to
+    /// another file, a write that has to finish before returning, and quitting.
+    private func settle() {
+        guard let flight else { return }
+        Self.writeQueue.sync {}
+        switch land(flight) {
+        case .write: writeToDisk()
+        case .read: readFromDisk()
+        case nil: break
+        }
+    }
+
+    /// Records how the write ended. Returns what was asked of the file while it was in the air.
+    private func land(_ flight: Flight) -> Revisit? {
+        self.flight = nil
+        defer { revisit = nil }
+        record(flight.data, failure: flight.failure)
+        // Asked of a file that is not the mirror any more. `transition` deals with the new one.
+        guard isEnabled, flight.url == Self.url else { return nil }
+        return revisit
+    }
+
+    /// Takes in what the file holds and returns the bytes it should hold now, or nil when there is
+    /// nothing to write.
+    private func prepareWrite(publishing: Bool) -> Data? {
         // Never over a copy iCloud is still sending down: that is this Mac's settings overwriting
         // the ones it is in the middle of receiving. Held rather than dropped, and the file asked
         // for. This used to return and nothing more, on the understanding that writes resume once
@@ -523,7 +601,7 @@ final class ConfigFile: ObservableObject {
             if !writeOwed { requestDownload() }
             writeOwed = true
             publishOwed = publishOwed || publishing
-            return
+            return nil
         }
         // A publish held while the file was on its way down is still a publish, whichever write
         // gets here first once it has landed — the debounce timer can beat the file watcher.
@@ -537,7 +615,7 @@ final class ConfigFile: ObservableObject {
         // a minute after the last switch), and an unnamed suspect is the only kind
         // `MainLoopMonitor` cannot act on. Marking it does not make it faster; it makes the next
         // one say whether it was this.
-        MainLoopMonitor.marking("settings write") {
+        return MainLoopMonitor.marking("settings write") { () -> Data? in
             // What is on disk now, read rather than assumed. The watchers can miss an edit — one
             // made while a download was pending, say — and this used to compare only against
             // `lastSynced`, so a file holding an edit nobody had applied yet was written straight
@@ -554,7 +632,7 @@ final class ConfigFile: ObservableObject {
                         config file is not valid JSON; not writing over it. Fix it, or delete it \
                         and it will be written afresh
                         """)
-                    return
+                    return nil
                 }
                 absorb(onDisk, read: disk)
             }
@@ -565,11 +643,10 @@ final class ConfigFile: ObservableObject {
                 clearable: owned.subtracting(Self.mirrorKeys))
             guard let data = SettingsIO.encode(payload) else {
                 Log.general.error("config file: the settings could not be encoded; nothing written")
-                return
+                return nil
             }
             // Nothing changed since the last sync — skip the write rather than touch the file.
-            guard data != lastSynced else { return }
-            write(data, to: Self.url)
+            return data == lastSynced ? nil : data
         }
     }
 
@@ -611,6 +688,11 @@ final class ConfigFile: ObservableObject {
     }
 
     private func write(_ data: Data, to url: URL) {
+        record(data, failure: Self.store(data, at: url))
+    }
+
+    /// Puts `data` at `url`. Returns why it could not, or nil when it is written.
+    nonisolated private static func store(_ data: Data, at url: URL) -> String? {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -621,20 +703,57 @@ final class ConfigFile: ObservableObject {
             // disk part-way through left a torn file — which the next write took for the user's own
             // typo and refused to overwrite, so the mirror stopped until someone deleted it.
             try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
-            lastSynced = data
-            // Only when there is one to clear: assigning redraws the General pane, and this runs
-            // for every debounced change.
-            if writeError != nil { writeError = nil }
+            return nil
         } catch {
-            Log.general.error(
-                "config file write failed: \(error.localizedDescription, privacy: .public)")
-            writeError = error.localizedDescription
+            return error.localizedDescription
         }
     }
+
+    private func record(_ data: Data, failure: String?) {
+        if let failure {
+            Log.general.error("config file write failed: \(failure, privacy: .public)")
+            writeError = failure
+            return
+        }
+        lastSynced = data
+        // Only when there is one to clear: assigning redraws the General pane, and this runs
+        // for every debounced change.
+        if writeError != nil { writeError = nil }
+    }
+
+    /// One background write: the bytes, where they go, and how it ended.
+    ///
+    /// `failure` is set on `writeQueue` and read on the main thread only after that block has
+    /// finished, either from the hop it makes back or behind `writeQueue.sync`.
+    private final class Flight: @unchecked Sendable {
+        let data: Data
+        let url: URL
+        var failure: String?
+
+        init(data: Data, url: URL) {
+            self.data = data
+            self.url = url
+        }
+    }
+
+    private enum Revisit {
+        case read
+        case write
+    }
+
+    private static let writeQueue = DispatchQueue(label: "com.cmdtab.configfile", qos: .utility)
+    /// A background write at least this long is logged, the same bar `MainLoopMonitor` uses.
+    nonisolated private static let slowWriteMs: UInt64 = 150
 
     // MARK: - Reading
 
     private func readFromDisk() {
+        // Our own write is still going out, and its temporary file wakes the directory watcher.
+        // Read now, the new bytes would not match `lastSynced` yet and would pass for an edit.
+        guard flight == nil else {
+            if revisit == nil { revisit = .read }
+            return
+        }
         // Not a file iCloud is still sending down: reading it would block this thread until the
         // download finished, or fail outright offline. The file watcher brings us back once it
         // lands.
